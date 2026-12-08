@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: planning.** This branch contains documentation only. No application code exists yet.
+> **Status: Phase 0 (setup) done.** The apps start and connect to the database. No business features exist yet.
 
 ## What the MVP does
 
@@ -30,6 +30,29 @@ A flag means "worth reviewing". The system does not decide that something is fra
 | AI | LLM API (Gemini free tier, Groq as fallback) |
 | Infrastructure | Docker (local database), GitHub Actions |
 | Hosting | Cloudflare Pages, Render, Neon |
+
+## Run locally
+
+Needs Python 3.13, Node 22 and Docker Desktop. Commands are for PowerShell, from the repository root.
+
+```powershell
+# database
+docker compose up -d
+
+# backend  -> http://localhost:8000/docs
+python -m venv backend\.venv
+backend\.venv\Scripts\pip install -r backend\requirements-dev.txt
+backend\.venv\Scripts\uvicorn app.main:app --reload --app-dir backend
+
+# frontend (second terminal)  -> http://localhost:5180
+cd frontend
+npm install
+npm run dev
+```
+
+Copy `.env.example` to `.env` only if you need to change a default.
+
+Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 
 ## Documentation
 

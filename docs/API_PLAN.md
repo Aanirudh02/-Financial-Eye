@@ -1,6 +1,6 @@
 # API Plan
 
-Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login` and `/health` need a bearer token. FastAPI publishes interactive documentation at `/docs`.
+Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/health` and `/health/db` need a bearer token. FastAPI publishes interactive documentation at `/docs`.
 
 ## Conventions
 
@@ -14,7 +14,8 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login` and `/h
 ### System and auth
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/health` | public | Liveness, used to wake the server |
+| GET | `/health` | public | Liveness, used to wake the server; does not touch the database |
+| GET | `/health/db` | public | Database connectivity |
 | POST | `/auth/login` | public | Returns an access token |
 | GET | `/auth/me` | R | Current user |
 
