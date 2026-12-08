@@ -1,0 +1,131 @@
+# Database Schema
+
+PostgreSQL. All tables have `id BIGINT` identity primary keys and `created_at TIMESTAMPTZ`. Money is `NUMERIC(14,2)`, never floating point.
+
+## ER diagram
+
+```mermaid
+erDiagram
+    PARTIES ||--o{ INVOICES : has
+    PARTIES ||--o{ PAYMENTS : has
+    INVOICES ||--|{ INVOICE_ITEMS : contains
+    INVOICES ||--o{ PAYMENT_ALLOCATIONS : receives
+    PAYMENTS ||--o{ PAYMENT_ALLOCATIONS : splits
+    PAYMENTS |o--o| BANK_TRANSACTIONS : matches
+    IMPORT_BATCHES |o--o{ INVOICES : loads
+    IMPORT_BATCHES |o--o{ PAYMENTS : loads
+    IMPORT_BATCHES |o--o{ BANK_TRANSACTIONS : loads
+    DETECTION_RUNS ||--o{ ALERTS : updates
+    ALERTS ||--|{ ALERT_SIGNALS : explains
+    ALERTS ||--o{ ALERT_NOTES : has
+    USERS ||--o{ ALERT_NOTES : writes
+    USERS ||--o{ IMPORT_BATCHES : uploads
+```
+
+## Tables
+
+### users
+| Column | Type | Notes |
+|---|---|---|
+| email | text | unique |
+| password_hash | text | Argon2 |
+| role | text | `admin`, `analyst`, `viewer` |
+| is_active | boolean | |
+
+### parties
+| Column | Type | Notes |
+|---|---|---|
+| party_type | text | `customer`, `supplier` |
+| code | text | unique |
+| name | text | |
+| name_normalized | text | indexed |
+| tax_id, email, phone | text | optional |
+
+### invoices
+| Column | Type | Notes |
+|---|---|---|
+| ref_code | text | unique internal reference, `SI-000123` / `PI-000123` |
+| invoice_type | text | `sales`, `purchase` |
+| party_id | FK parties | |
+| invoice_number | text | as printed; **not unique** |
+| invoice_number_normalized | text | indexed |
+| invoice_date, due_date | date | `due_date >= invoice_date` |
+| subtotal, discount_amount, tax_amount, total | numeric | `total = subtotal - discount_amount + tax_amount`, `total >= 0` |
+| amount_paid | numeric | maintained from allocations |
+| status | text | `unpaid`, `partial`, `paid`, `cancelled` |
+| import_batch_id | FK, nullable | |
+
+Overdue is derived: `due_date < today AND amount_paid < total AND status <> 'cancelled'`. It is not stored.
+
+Indexes: `(invoice_type, invoice_date)`, `(party_id, invoice_date)`, `(party_id, total)`.
+
+### invoice_items
+| Column | Type | Notes |
+|---|---|---|
+| invoice_id | FK invoices | cascade delete |
+| description | text | |
+| item_key | text | normalised description, used to compare prices |
+| quantity | numeric(12,3) | > 0 |
+| unit_price | numeric(14,2) | >= 0 |
+| discount_pct | numeric(5,2) | 0–100 |
+| line_total | numeric(14,2) | |
+
+### payments
+| Column | Type | Notes |
+|---|---|---|
+| ref_code | text | unique, `PM-000123` |
+| direction | text | `in`, `out` |
+| party_id | FK parties | |
+| payment_date | date | |
+| amount | numeric | > 0 |
+| method | text | `bank`, `upi`, `cash`, `cheque`, `card` |
+| external_reference | text | UTR, cheque number, indexed |
+| import_batch_id | FK, nullable | |
+
+### payment_allocations
+`payment_id`, `invoice_id`, `amount`. Unique on `(payment_id, invoice_id)`. The service checks that allocations do not exceed the payment or the invoice balance, and that direction matches invoice type.
+
+### bank_transactions
+| Column | Type | Notes |
+|---|---|---|
+| ref_code | text | unique, `BT-000123` |
+| txn_date | date | |
+| description, external_reference | text | |
+| amount | numeric | > 0 |
+| direction | text | `in`, `out` |
+| matched_payment_id | FK payments, unique, nullable | |
+| import_batch_id | FK, nullable | |
+
+### import_batches
+`file_name`, `file_sha256` (unique among successful batches), `entity_type`, `status`, `rows_total`, `rows_imported`, `rows_failed`, `errors JSONB`, `uploaded_by`.
+
+### detection_runs
+`status` (`running`, `done`, `failed`), `started_at`, `finished_at`, `params JSONB` (model settings, rule thresholds, feature list), `records_scored`, `alerts_raised`, `error`.
+
+### alerts
+One row per flagged record.
+
+| Column | Type | Notes |
+|---|---|---|
+| entity_type | text | `invoice`, `payment` |
+| entity_id | bigint | unique with `entity_type` |
+| risk_score | int | 0–100 |
+| risk_level | text | `high`, `medium`, `low` |
+| status | text | `open`, `in_review`, `confirmed`, `dismissed` |
+| last_run_id | FK detection_runs | |
+| is_active | boolean | false when a later run no longer flags it |
+| explanation | text, nullable | cached LLM or template text |
+
+A new run updates score and signals but never overwrites `status` or notes. The cached explanation is cleared when signals change.
+
+### alert_signals
+`alert_id`, `code` (for example `DUP_INVOICE`), `source` (`rule`, `ml`), `points`, `message`, `evidence JSONB` (values, baseline, related reference codes).
+
+### alert_notes
+`alert_id`, `user_id`, `note`.
+
+## Rules
+
+- Schema changes go through Alembic migrations.
+- Invoices with payments are cancelled only after allocations are removed; financial rows are not hard-deleted.
+- `alerts.entity_id` has no foreign key because it points to two tables; the service layer guarantees integrity.

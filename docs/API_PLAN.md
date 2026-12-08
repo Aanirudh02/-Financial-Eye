@@ -1,0 +1,132 @@
+# API Plan
+
+Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login` and `/health` need a bearer token. FastAPI publishes interactive documentation at `/docs`.
+
+## Conventions
+
+- Lists accept `page`, `page_size` (max 100), `sort`, `date_from`, `date_to`, and return `{ "items": [], "total": 0, "page": 1, "page_size": 25 }`.
+- Errors return `{ "detail": "..." }` with 400, 401, 403, 404, 409, 422 or 429.
+- Money is returned as a string (`"12500.00"`) to avoid rounding.
+- Role needed: R = any user, W = analyst or admin.
+
+## Endpoints
+
+### System and auth
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/health` | public | Liveness, used to wake the server |
+| POST | `/auth/login` | public | Returns an access token |
+| GET | `/auth/me` | R | Current user |
+
+### Imports
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/imports/templates/{entity}` | R | Download a template |
+| POST | `/imports/{entity}` | W | Upload file; `entity` = `parties`, `invoices`, `payments`, `bank-transactions` |
+| GET | `/imports` | R | History |
+| GET | `/imports/{id}` | R | Result and row errors |
+
+### Parties
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET, POST | `/parties` | R / W | List (`type`, `q`), create |
+| GET, PATCH | `/parties/{id}` | R / W | Detail, update |
+| GET | `/parties/{id}/summary` | R | Totals, outstanding, history, flags |
+
+### Invoices
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/invoices` | R | `type`, `party_id`, `status`, `overdue`, `q` |
+| POST | `/invoices` | W | Create with items; returns duplicate warnings |
+| GET, PUT | `/invoices/{id}` | R / W | Detail with items and payments, replace |
+| POST | `/invoices/{id}/cancel` | W | Cancel |
+
+### Payments and bank
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET, POST | `/payments` | R / W | List, record with allocations |
+| GET | `/payments/{id}` | R | Detail |
+| GET | `/bank-transactions` | R | `matched=true\|false` |
+| POST | `/bank-transactions/auto-match` | W | Run matching |
+| PUT, DELETE | `/bank-transactions/{id}/match` | W | Manual match (optional) |
+
+### Dashboard
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/dashboard/summary` | R | Headline figures |
+| GET | `/dashboard/monthly` | R | Sales, purchases, received, paid by month |
+| GET | `/dashboard/ageing` | R | Receivables and payables buckets |
+| GET | `/dashboard/top-parties` | R | By `type` |
+
+### Detection and investigation
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | `/detection/runs` | W | Start a run; returns 202, or 409 if one is running |
+| GET | `/detection/runs/{id}` | R | Poll status |
+| GET | `/alerts` | R | `level`, `status`, `entity_type`, `party_id` |
+| GET | `/alerts/{id}` | R | Record, signals, evidence, related records, notes |
+| PATCH | `/alerts/{id}` | W | Change status |
+| POST | `/alerts/{id}/notes` | W | Add note |
+| POST | `/alerts/{id}/explain` | R | Generate or return cached explanation |
+
+### Assistant
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | `/assistant/ask` | R | Question over records |
+| GET | `/assistant/summary` | R | Summary of suspicious patterns |
+
+### Reports
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/reports/{name}` | R | `name` = `sales`, `purchases`, `financial-summary`, `suspicious` |
+| GET | `/reports/{name}/export` | R | Same filters, CSV |
+
+## Examples
+
+**Assistant**
+
+```json
+POST /api/v1/assistant/ask
+{ "question": "Which supplier payments look duplicated this quarter?" }
+```
+
+```json
+{
+  "answer": "Two outgoing payments to the same supplier have the same amount and are one day apart.",
+  "references": [
+    { "ref_code": "PM-000412", "entity_type": "payment", "id": 412 },
+    { "ref_code": "PM-000415", "entity_type": "payment", "id": 415 }
+  ],
+  "source": "llm"
+}
+```
+
+`source` is `template` when no LLM answer is available.
+
+**Alert detail (shortened)**
+
+```json
+{
+  "id": 17,
+  "risk_score": 70,
+  "risk_level": "medium",
+  "status": "open",
+  "record": { "ref_code": "PI-000231", "total": "184500.00" },
+  "signals": [
+    {
+      "code": "AMOUNT_OUTLIER",
+      "source": "rule",
+      "points": 60,
+      "message": "Total is 4.8 times this supplier's median",
+      "evidence": { "median": "38400.00", "history_count": 22 }
+    },
+    {
+      "code": "ML_ANOMALY",
+      "source": "ml",
+      "points": 52,
+      "message": "Unusual characteristics: amount ratio, 7-day count, credit days",
+      "evidence": { "percentile": 98.2 }
+    }
+  ]
+}
+```
