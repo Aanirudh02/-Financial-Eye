@@ -23,7 +23,9 @@
 
 Phase 1 is in progress on the local branch `feature/phase-1`, uncommitted.
 
-- Done: database models in `backend/app/models/`; migration `0001_initial_schema.py` reviewed, applied, reversed and checked against the models (`alembic check`); schema tests in `backend/tests/test_schema.py` (rolled back by the `db` fixture in `conftest.py`).
-- Not yet done: login; customers and suppliers; data generator; CSV/Excel import; frontend pages.
-- Next: login (users, password hashing, JWT), then customers and suppliers.
+- Done and committed: database models and migration `0001`, schema tests (`tests/test_schema.py`; the `db` fixture in `conftest.py` rolls back each test).
+- Done, not yet committed: login. Backend `POST /auth/login`, `GET /auth/me`, the `CurrentUser` and `Writer` dependencies in `app/api/deps.py`, `scripts/create_user.py`, `tests/test_auth.py`. Frontend login page, auth store, route guard and sign-out button. Checked with curl against a running server; not yet tried in a browser.
+- Not yet done: customers and suppliers; data generator; CSV/Excel import; layout, import and parties pages.
+- Postponed to Phase 5 as planned: rate limit on login.
+- Next: customers and suppliers (`/parties`), then the data generator.
 - Docker Desktop is installed per-user: `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.

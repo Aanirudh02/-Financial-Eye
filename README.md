@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 0 (setup) done.** The apps start and connect to the database. No business features exist yet.
+> **Status: Phase 1 (data foundation) in progress.** The database schema and sign-in work. Import, parties and the data generator are next.
 
 ## What the MVP does
 
@@ -39,9 +39,16 @@ Needs Python 3.13, Node 22 and Docker Desktop. Commands are for PowerShell, from
 # database
 docker compose up -d
 
+# secret for sign-in tokens (once): copy .env.example to .env and set JWT_SECRET to the output of
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+
 # backend  -> http://localhost:8000/docs
 python -m venv backend\.venv
 backend\.venv\Scripts\pip install -r backend\requirements-dev.txt
+cd backend
+.venv\Scripts\alembic upgrade head
+.venv\Scripts\python -m scripts.create_user you@example.com --role admin   # asks for a password
+cd ..
 backend\.venv\Scripts\uvicorn app.main:app --reload --app-dir backend
 
 # frontend (second terminal)  -> http://localhost:5180
@@ -50,7 +57,7 @@ npm install
 npm run dev
 ```
 
-Copy `.env.example` to `.env` only if you need to change a default.
+The API will not start without `JWT_SECRET` (at least 32 characters). There is no sign-up: users are created with `scripts.create_user`, with role `admin`, `analyst` or `viewer`. Add `--reset-password` to change a password.
 
 Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 
