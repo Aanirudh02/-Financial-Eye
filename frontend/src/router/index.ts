@@ -3,6 +3,7 @@ import { setUnauthorizedHandler } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import HomeView from '../views/HomeView.vue'
 import LoginView from '../views/LoginView.vue'
+import PartiesView from '../views/PartiesView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -15,6 +16,7 @@ export const router = createRouter({
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/', name: 'home', component: HomeView },
+    { path: '/parties', name: 'parties', component: PartiesView },
   ],
 })
 

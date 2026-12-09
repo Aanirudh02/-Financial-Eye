@@ -55,5 +55,25 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await response.json()) as T
 }
 
-export const apiGet = <T>(path: string) => request<T>('GET', path)
+type Query = Record<string, string | number | undefined | null>
+
+function withQuery(path: string, query?: Query): string {
+  if (!query) return path
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+  }
+  const text = params.toString()
+  return text ? `${path}?${text}` : path
+}
+
+export interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export const apiGet = <T>(path: string, query?: Query) => request<T>('GET', withQuery(path, query))
 export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
+export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)

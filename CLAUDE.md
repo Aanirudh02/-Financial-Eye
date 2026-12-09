@@ -12,6 +12,8 @@
   - Purchase candidate: supplier payment CSVs published by public bodies.
   - Generated data is still needed to measure what detection misses.
 - The LLM is optional: everything except free-form questions must work without a key.
+- A party's code is required, stored upper-case and unique; imports refer to parties by code. Type and code cannot be edited after creation.
+- Name matching uses `normalize_name`: Unicode-aware (keeps letters, marks and digits in any script), case-folded, punctuation dropped.
 - `invoices.amount_paid` has no upper bound (only `>= 0`). A duplicate payment can overpay an invoice, and that row must be storable so detection can flag it.
 
 ## Where things are
@@ -23,9 +25,10 @@
 
 Phase 1 is in progress on the local branch `feature/phase-1`, uncommitted.
 
-- Done and committed: database models and migration `0001`, schema tests (`tests/test_schema.py`; the `db` fixture in `conftest.py` rolls back each test).
-- Done, not yet committed: login. Backend `POST /auth/login`, `GET /auth/me`, the `CurrentUser` and `Writer` dependencies in `app/api/deps.py`, `scripts/create_user.py`, `tests/test_auth.py`. Frontend login page, auth store, route guard and sign-out button. Checked with curl against a running server; not yet tried in a browser.
-- Not yet done: customers and suppliers; data generator; CSV/Excel import; layout, import and parties pages.
-- Postponed to Phase 5 as planned: rate limit on login.
-- Next: customers and suppliers (`/parties`), then the data generator.
+- Done and committed: database models and migration `0001` with schema tests; login (backend endpoints, `CurrentUser`/`Writer` guards in `app/api/deps.py`, `scripts/create_user.py`, frontend login page, auth store and route guard).
+- Done, not yet committed: customers and suppliers. `GET/POST /parties`, `GET/PATCH /parties/{id}`, list helpers in `app/api/pagination.py` (reuse for every list), name cleaning in `app/services/normalize.py` (reuse in import and detection), `tests/test_parties.py`. Frontend parties page with tabs, search, pages and an add/edit form, plus header navigation. Checked with curl; the frontend has not yet been tried in a browser.
+- Tests can get signed-in headers with the `headers_for(role)` fixture in `conftest.py`.
+- Not yet done: data generator; CSV/Excel import; import page.
+- Postponed: `/parties/{id}/summary` to Phase 2 (needs invoices and payments); rate limit on login to Phase 5 as planned.
+- Next: the synthetic data generator, then CSV/Excel import.
 - Docker Desktop is installed per-user: `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
