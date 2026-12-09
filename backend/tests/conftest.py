@@ -3,6 +3,10 @@ import os
 # Before any app import: settings are read once and cached.
 os.environ["JWT_SECRET"] = "test-secret-not-used-anywhere-else-0123456789"
 
+from tests.database_setup import use_test_database  # noqa: E402
+
+use_test_database()
+
 from collections.abc import Callable, Iterator  # noqa: E402
 from uuid import uuid4  # noqa: E402
 

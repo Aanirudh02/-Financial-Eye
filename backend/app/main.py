@@ -22,6 +22,7 @@ app.add_middleware(
     allow_origins=get_settings().cors_origin_list,
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],  # lets the page read a download's file name
 )
 
 app.include_router(health.router, prefix="/api/v1")

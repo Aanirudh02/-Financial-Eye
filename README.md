@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 1 (data foundation) in progress.** The database schema and sign-in work. Import, parties and the data generator are next.
+> **Status: Phase 1 (data foundation) nearly done.** Sign-in, customers and suppliers, CSV/Excel import and the synthetic data generator work. Invoices, payments and the dashboard come in Phase 2.
 
 ## What the MVP does
 
@@ -58,6 +58,8 @@ npm run dev
 ```
 
 **Sample data:** `cd backend; .venv\Scripts\python -m scripts.generate_data --xlsx` writes a synthetic distributor's books (about 3,100 invoices and 2,900 payments over 18 months) to `data/generated/`, with about 3% injected anomalies. The answer key goes to `data/generated/evaluation/` and is only for measuring detection; never import it. The same `--seed` always gives the same files.
+
+**Trying the import page:** `data/samples/` has two small files: four parties, then invoices with deliberate mistakes. See [data/samples/README.md](data/samples/README.md).
 
 The API will not start without `JWT_SECRET` (at least 32 characters). There is no sign-up: users are created with `scripts.create_user`, with role `admin`, `analyst` or `viewer`. Add `--reset-password` to change a password.
 

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthorizedHandler } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import HomeView from '../views/HomeView.vue'
+import ImportView from '../views/ImportView.vue'
 import LoginView from '../views/LoginView.vue'
 import PartiesView from '../views/PartiesView.vue'
 
@@ -17,6 +18,7 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/', name: 'home', component: HomeView },
     { path: '/parties', name: 'parties', component: PartiesView },
+    { path: '/import', name: 'import', component: ImportView },
   ],
 })
 

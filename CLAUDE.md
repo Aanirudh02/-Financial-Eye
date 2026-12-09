@@ -18,7 +18,8 @@
 - Importer, still to build: a payment naming an invoice is allocated up to the invoice's balance; a payment with nothing left to allocate is stored unallocated, not rejected (duplicate payments must be storable). When an invoice number matches several invoices of the party, use the oldest with a balance.
 - Detection compares unit prices per invoice type and item: sales and purchase prices of the same item differ by design (purchases are about 68% of the sales price).
 - Generated data goes to `data/generated/` (gitignored); the answer key is in `data/generated/evaluation/` and is read only by evaluation. Purchases are calibrated to about 72% of sales.
-- `invoices.amount_paid` has no upper bound (only `>= 0`). A duplicate payment can overpay an invoice, and that row must be storable so detection can flag it.
+- `invoices.amount_paid` has no upper bound (only `>= 0`). The importer never allocates more than an invoice's balance, so overpayment shows as unallocated payments; the relaxed check is kept as a safety margin.
+- Import is all-or-nothing by default: a file with any invalid row imports nothing. `skip_invalid` saves only the valid rows (status `completed_with_errors`). Reason: duplicate invoices must be accepted, so re-uploading a corrected file after a partial import would duplicate rows.
 
 ## Where things are
 
@@ -27,12 +28,18 @@
 
 ## Where we left off (9 December 2026)
 
-Phase 1 is in progress on the local branch `feature/phase-1`, uncommitted.
+Phase 1 is in progress on the local branch `feature/phase-1`.
 
-- Done and committed: database models and migration `0001` with schema tests; login (`CurrentUser`/`Writer` guards in `app/api/deps.py`, `scripts/create_user.py`, frontend login); customers and suppliers (`/parties`, list helpers in `app/api/pagination.py`, frontend parties page). The frontend has not yet been tried in a browser.
-- Done, not yet committed: data generator `backend/scripts/generate_data.py` (tests in `tests/test_generate_data.py`). Import file columns in `app/importers/columns.py`; invoice arithmetic in `app/services/invoice_math.py`; `normalize_invoice_number`.
-- Tests can get signed-in headers with the `headers_for(role)` fixture in `conftest.py`.
-- Not yet done: CSV/Excel import (backend and import page); a small hand-made sample file with deliberate bad rows.
+- Committed: schema and migration `0001`; login; customers and suppliers; data generator; importer backend (`app/importers/`, `app/services/imports.py`, `/imports` endpoints).
+- Done, not yet committed: frontend import page (`ImportView.vue`, result panel, history, template downloads); importer tests (`tests/test_imports.py`); sample files in `data/samples/`; tests now use a separate database (`tests/database_setup.py`).
+- The local database holds the seed-42 generated data, imported through the importer, and a local admin `admin@example.com` (password given to the user in chat, not stored here). Uploading the same generated files again is refused as a duplicate; use another `--seed` or reset the database.
+- Phase 1 remaining: try the import page in a browser; then the Phase 1 checkpoint (tests, manual check, merge).
 - Postponed: `/parties/{id}/summary` to Phase 2 (needs invoices and payments); rate limit on login to Phase 5 as planned.
-- Next: CSV/Excel import.
+- Next: Phase 2 (invoices, payments, dashboard).
+
+## Environment notes
+
 - Docker Desktop is installed per-user: `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
+- Tests run against `financial_eye_test`, created and migrated automatically; they never touch the development database.
+- `uvicorn --reload` on this machine sometimes misses changes to `app/main.py`; restart the server if a change does not show.
+- Tests can get signed-in headers with the `headers_for(role)` fixture in `conftest.py`.

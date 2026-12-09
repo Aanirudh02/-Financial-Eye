@@ -24,18 +24,20 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const isForm = body instanceof FormData
+  // FormData sets its own multipart Content-Type with the boundary
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
 
   let response: Response
   try {
     response = await fetch(`${BASE_URL}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'Cannot reach the server')
@@ -52,7 +54,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       .catch(() => null)
     throw new ApiError(response.status, detail ?? `Request failed with status ${response.status}`)
   }
-  return (await response.json()) as T
+  return response
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return (await (await send(method, path, body)).json()) as T
 }
 
 type Query = Record<string, string | number | undefined | null>
@@ -77,3 +83,17 @@ export interface Page<T> {
 export const apiGet = <T>(path: string, query?: Query) => request<T>('GET', withQuery(path, query))
 export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+export const apiUpload = <T>(path: string, form: FormData) => request<T>('POST', path, form)
+
+/** Downloads a file that needs the sign-in token, under the server's file name. */
+export async function apiDownload(path: string, query?: Query): Promise<void> {
+  const response = await send('GET', withQuery(path, query))
+  const disposition = response.headers.get('Content-Disposition') ?? ''
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'download'
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}

@@ -105,7 +105,7 @@ def prepare_parties(db: Session, rows: list[SourceRow]) -> Prepared:
 
 def _party_message(column: str | None, problem: dict) -> str:
     kind = problem["type"]
-    if kind == "missing":
+    if kind == "missing" or problem.get("input") is None:
         return "is required"
     if column == "party_type":
         return "must be customer or supplier"

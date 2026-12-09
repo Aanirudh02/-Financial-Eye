@@ -8,6 +8,7 @@ const router = useRouter()
 const links = [
   { to: '/', label: 'Status' },
   { to: '/parties', label: 'Customers and suppliers' },
+  { to: '/import', label: 'Import' },
 ]
 
 async function signOut() {
