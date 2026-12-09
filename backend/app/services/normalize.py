@@ -14,5 +14,11 @@ def normalize_name(name: str) -> str:
     return " ".join("".join(c if _is_word_char(c) else " " for c in text).split())
 
 
+def normalize_invoice_number(number: str) -> str:
+    """'abc/25-26 / 0042' -> 'ABC25260042'. Separators and case are ignored, so copies match."""
+    text = unicodedata.normalize("NFKC", number).upper()
+    return "".join(c for c in text if _is_word_char(c))
+
+
 def normalize_code(code: str) -> str:
     return code.strip().upper()

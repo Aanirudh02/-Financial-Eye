@@ -18,3 +18,4 @@ dist/
 # local data
 *.log
 /data/private/
+/data/generated/
