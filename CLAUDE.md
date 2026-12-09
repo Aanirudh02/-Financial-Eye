@@ -28,12 +28,9 @@
 
 ## Where we left off (9 December 2026)
 
-Phase 1 is in progress on the local branch `feature/phase-1`.
-
-- Committed: schema and migration `0001`; login; customers and suppliers; data generator; importer backend (`app/importers/`, `app/services/imports.py`, `/imports` endpoints).
-- Done, not yet committed: frontend import page (`ImportView.vue`, result panel, history, template downloads); importer tests (`tests/test_imports.py`); sample files in `data/samples/`; tests now use a separate database (`tests/database_setup.py`).
+- Phase 1 is complete and committed on `feature/phase-1` (not yet merged or pushed): schema and migration `0001`; login; customers and suppliers; data generator; importer backend and import page; sample files in `data/samples/`. 116 backend tests pass.
+- Waiting on: the user's review of Phase 1 in the browser (planned for the evening of 9 December 2026). Then merge and start Phase 2.
 - The local database holds the seed-42 generated data, imported through the importer, and a local admin `admin@example.com` (password given to the user in chat, not stored here). Uploading the same generated files again is refused as a duplicate; use another `--seed` or reset the database.
-- Phase 1 remaining: try the import page in a browser; then the Phase 1 checkpoint (tests, manual check, merge).
 - Postponed: `/parties/{id}/summary` to Phase 2 (needs invoices and payments); rate limit on login to Phase 5 as planned.
 - Next: Phase 2 (invoices, payments, dashboard).
 
