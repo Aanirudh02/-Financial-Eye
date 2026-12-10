@@ -34,14 +34,20 @@
 - Plan: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) and [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md)
 - How to run: [README.md](README.md)
 
-## Where we left off (10 December 2026, Phase 3 built)
+## Where we left off (10 December 2026, Phase 3 merged)
 
 - Phases 1 and 2 are merged into `main` and pushed to GitHub.
-- Phase 3 (detection) is built on `feature/phase-3` (not merged or pushed): nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
+- Phase 3 (detection) is merged into `main` (not yet pushed): nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
 - On seed 42: 165 of 166 planted records caught (all duplicates), top-50 precision 92%, 94% of High alerts planted. Known false positives: seasonal electricity bills (PRICE_VARIATION) and normal invoices inside a planted burst.
 - The local database has four detection runs (runs 1 to 3 show about 0.1 s because they ran before the timing fix) and 307 active alerts.
-- Waiting on: the user's review of Phase 3. Then merge and start Phase 4 (investigation queue, notes, AI explanations), only when the user says so.
+- Next: Phase 4 (investigation queue, notes, AI explanations), only when the user says so. The user is getting a Gemini API key; it goes in `.env` as `LLM_API_KEY`, never committed.
 - UI plan: during Phases 3 and 4, fix only real problems and keep new screens in the current simple style. A full design pass (colours, spacing, dashboard polish, dark mode, mobile) comes as its own phase after Phase 4, before deployment.
+- UI wishes from the user for the design phase after Phase 4 (decide there, build as needed):
+  - Pagination as `<` `>` buttons with a rows-per-page picker (10/25/50/100) and "1–10 of N".
+  - Edit opens in a dialog; every list row has edit and delete actions.
+  - General CSS polish.
+  - "Delete" needs care: invoices are cancelled, not deleted, and only with no payments allocated; a party can be deleted only if it has no records.
+- Decided (10 December 2026): the theme is **Emerald Ledger**, with both a light and a dark mode (a switch in the header, defaulting to the system setting, choice remembered). Light: navigation #0b3b2e, primary #047857, background #f5f8f6, cards #ffffff, text #10231b. Dark mode is an emerald version built like the Midnight preview, validated for contrast. Rules: the "Paid" badge is not green (teal or slate), so green belongs to the brand; destructive buttons (delete, cancel) are red; High/Overdue red and Medium amber keep their meaning; charts keep blue for customers and orange for suppliers. Colours live in one set of theme variables, not scattered through components.
 - Not built (optional in the plan): manual bank match/unmatch screen; risk distribution chart.
 - The local database holds the seed-42 generated data, imported through the importer, and a local admin `admin@example.com` (password given to the user in chat, not stored here). Uploading the same generated files again is refused as a duplicate; use another `--seed` or reset the database.
 - Postponed: rate limit on login to Phase 5 as planned.
