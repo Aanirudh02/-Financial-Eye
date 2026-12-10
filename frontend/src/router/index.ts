@@ -1,14 +1,24 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthorizedHandler } from '../api/client'
 import { useAuthStore } from '../stores/auth'
-import HomeView from '../views/HomeView.vue'
+import BankView from '../views/BankView.vue'
+import DashboardView from '../views/DashboardView.vue'
 import ImportView from '../views/ImportView.vue'
+import InvoiceDetailView from '../views/InvoiceDetailView.vue'
+import InvoiceFormView from '../views/InvoiceFormView.vue'
+import InvoicesView from '../views/InvoicesView.vue'
 import LoginView from '../views/LoginView.vue'
 import PartiesView from '../views/PartiesView.vue'
+import PartyDetailView from '../views/PartyDetailView.vue'
+import PaymentDetailView from '../views/PaymentDetailView.vue'
+import PaymentFormView from '../views/PaymentFormView.vue'
+import PaymentsView from '../views/PaymentsView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
     public?: boolean
+    /** Only analysts and admins may open the page (forms that change data). */
+    writer?: boolean
   }
 }
 
@@ -16,8 +26,32 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
-    { path: '/', name: 'home', component: HomeView },
+    { path: '/', name: 'home', component: DashboardView },
+    { path: '/invoices', name: 'invoices', component: InvoicesView },
+    {
+      path: '/invoices/new',
+      name: 'invoice-new',
+      component: InvoiceFormView,
+      meta: { writer: true },
+    },
+    { path: '/invoices/:id(\\d+)', name: 'invoice', component: InvoiceDetailView },
+    {
+      path: '/invoices/:id(\\d+)/edit',
+      name: 'invoice-edit',
+      component: InvoiceFormView,
+      meta: { writer: true },
+    },
+    { path: '/payments', name: 'payments', component: PaymentsView },
+    {
+      path: '/payments/new',
+      name: 'payment-new',
+      component: PaymentFormView,
+      meta: { writer: true },
+    },
+    { path: '/payments/:id(\\d+)', name: 'payment', component: PaymentDetailView },
+    { path: '/bank', name: 'bank', component: BankView },
     { path: '/parties', name: 'parties', component: PartiesView },
+    { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },
   ],
 })
@@ -26,7 +60,8 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   const signedIn = await auth.restore()
   if (to.meta.public) return signedIn && to.name === 'login' ? { name: 'home' } : true
-  return signedIn ? true : { name: 'login', query: { redirect: to.fullPath } }
+  if (!signedIn) return { name: 'login', query: { redirect: to.fullPath } }
+  return to.meta.writer && !auth.canWrite ? { name: 'home' } : true
 })
 
 // A token that expires mid-session sends the user back to sign in.

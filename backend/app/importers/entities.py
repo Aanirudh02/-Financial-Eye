@@ -22,14 +22,12 @@ from app.importers.columns import (
     PAYMENT_COLUMNS,
 )
 from app.importers.table import RowError, SourceRow
-from app.models import BankTransaction, Invoice, InvoiceItem, Party, Payment, PaymentAllocation
+from app.models import BankTransaction, Invoice, InvoiceItem, Party, Payment
 from app.schemas.party import PartyCreate
-from app.services.invoice_math import LineInput, compute_amounts
+from app.services.invoice_math import MAX_MONEY, MAX_QUANTITY, LineInput, compute_amounts
+from app.services.ledger import allocate, balance
 from app.services.normalize import normalize_code, normalize_invoice_number, normalize_name
 from app.services.parties import create_party
-
-MAX_MONEY = Decimal("999999999999.99")  # numeric(14, 2)
-MAX_QUANTITY = Decimal("999999999.999")  # numeric(12, 3)
 
 METHOD_ALIASES = {
     "neft": "bank", "rtgs": "bank", "imps": "bank", "transfer": "bank", "bank transfer": "bank",
@@ -216,6 +214,7 @@ def _prepare_invoice(group: list[SourceRow], parties: dict[str, Party]) -> Unit 
             invoice_number_normalized=normalize_invoice_number(number),
             invoice_date=invoice_date,
             due_date=due_date,
+            tax_pct=tax_pct,
             subtotal=amounts.subtotal,
             discount_amount=amounts.discount_amount,
             tax_amount=amounts.tax_amount,
@@ -313,12 +312,9 @@ def _save_payment(
         )
         # the oldest matching invoice with something left to pay; a payment with nothing left
         # to settle (e.g. a duplicate) is still stored, unallocated, so detection can see it
-        invoice = next((inv for inv in candidates if inv.amount_paid < inv.total), None)
+        invoice = next((inv for inv in candidates if balance(inv) > 0), None)
         if invoice is not None:
-            allocated = min(amount, invoice.total - invoice.amount_paid)
-            payment.allocations.append(PaymentAllocation(invoice=invoice, amount=allocated))
-            invoice.amount_paid += allocated
-            invoice.status = "paid" if invoice.amount_paid >= invoice.total else "partial"
+            allocate(payment, invoice, min(amount, balance(invoice)))
         db.add(payment)
 
     return save

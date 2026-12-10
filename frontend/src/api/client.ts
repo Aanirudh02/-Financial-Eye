@@ -24,6 +24,24 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
+interface FieldProblem {
+  loc?: (string | number)[]
+  msg?: string
+}
+
+/** FastAPI sends a string, or for invalid input a list of field problems. */
+function describeDetail(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail
+  if (!Array.isArray(detail)) return null
+  return detail
+    .map((problem: FieldProblem) => {
+      const field = (problem.loc ?? []).filter((part) => part !== 'body').join(' › ')
+      const message = (problem.msg ?? 'is invalid').replace(/^Value error, /, '')
+      return field ? `${field}: ${message}` : message
+    })
+    .join('; ')
+}
+
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
@@ -50,7 +68,7 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
     }
     const detail = await response
       .json()
-      .then((data) => (typeof data?.detail === 'string' ? data.detail : null))
+      .then((data) => describeDetail(data?.detail))
       .catch(() => null)
     throw new ApiError(response.status, detail ?? `Request failed with status ${response.status}`)
   }
@@ -61,13 +79,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await (await send(method, path, body)).json()) as T
 }
 
-type Query = Record<string, string | number | undefined | null>
+type QueryValue = string | number | undefined | null
+type Query = Record<string, QueryValue | QueryValue[]>
 
 function withQuery(path: string, query?: Query): string {
   if (!query) return path
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== '') params.set(key, String(value))
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined && item !== null && item !== '') params.append(key, String(item))
+    }
   }
   const text = params.toString()
   return text ? `${path}?${text}` : path
@@ -83,6 +104,7 @@ export interface Page<T> {
 export const apiGet = <T>(path: string, query?: Query) => request<T>('GET', withQuery(path, query))
 export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+export const apiPut = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
 export const apiUpload = <T>(path: string, form: FormData) => request<T>('POST', path, form)
 
 /** Downloads a file that needs the sign-in token, under the server's file name. */

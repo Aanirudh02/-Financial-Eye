@@ -3,10 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 
-from app.api.deps import CurrentUser, DbSession, Writer
+from app.api.deps import CurrentUser, DbSession, Today, Writer
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
 from app.models import Party
+from app.schemas.dashboard import PartySummary
 from app.schemas.party import PartyCreate, PartyOut, PartyType, PartyUpdate
+from app.services.dashboard import party_summary
 from app.services.normalize import normalize_name
 from app.services.parties import DuplicateCodeError, create_party, update_party
 
@@ -73,3 +75,9 @@ def update(party_id: int, body: PartyUpdate, db: DbSession, _: Writer) -> PartyO
     party = update_party(get_or_404(db, party_id), changes)
     db.commit()
     return PartyOut.model_validate(party)
+
+
+@router.get("/{party_id}/summary")
+def summary(party_id: int, db: DbSession, _: CurrentUser, today: Today) -> PartySummary:
+    """Totals, balances and open flags for one customer or supplier."""
+    return party_summary(db, get_or_404(db, party_id), today)

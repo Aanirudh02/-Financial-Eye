@@ -6,9 +6,12 @@ const auth = useAuthStore()
 const router = useRouter()
 
 const links = [
-  { to: '/', label: 'Status' },
-  { to: '/parties', label: 'Customers and suppliers' },
-  { to: '/import', label: 'Import' },
+  { to: '/', label: 'Dashboard', exact: true },
+  { to: '/invoices', label: 'Invoices', exact: false },
+  { to: '/payments', label: 'Payments', exact: false },
+  { to: '/bank', label: 'Bank', exact: false },
+  { to: '/parties', label: 'Customers and suppliers', exact: false },
+  { to: '/import', label: 'Import', exact: false },
 ]
 
 async function signOut() {
@@ -22,13 +25,14 @@ async function signOut() {
     <header class="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
       <div class="flex items-center gap-8">
         <h1 class="text-lg font-semibold">Financial Eye</h1>
-        <nav v-if="auth.user" class="flex gap-4 text-sm">
+        <nav v-if="auth.user" class="flex flex-wrap gap-4 text-sm">
           <RouterLink
             v-for="link in links"
             :key="link.to"
             :to="link.to"
             class="text-slate-600 hover:text-slate-900"
-            exact-active-class="font-medium text-slate-900"
+            :exact-active-class="link.exact ? 'font-medium text-slate-900' : ''"
+            :active-class="link.exact ? '' : 'font-medium text-slate-900'"
           >
             {{ link.label }}
           </RouterLink>
@@ -44,7 +48,7 @@ async function signOut() {
         </button>
       </div>
     </header>
-    <main class="mx-auto max-w-4xl p-6">
+    <main class="mx-auto max-w-6xl p-6">
       <RouterView />
     </main>
   </div>

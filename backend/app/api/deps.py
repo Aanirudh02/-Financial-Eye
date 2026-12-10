@@ -1,5 +1,6 @@
-"""Shared request dependencies: the database session and the signed-in user."""
+"""Shared request dependencies: the database session, the signed-in user and today's date."""
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -43,3 +44,11 @@ def require_writer(user: CurrentUser) -> User:
 
 
 Writer = Annotated[User, Depends(require_writer)]
+
+
+def today() -> date:
+    """The date overdue and ageing are measured against; tests override it."""
+    return date.today()
+
+
+Today = Annotated[date, Depends(today)]
