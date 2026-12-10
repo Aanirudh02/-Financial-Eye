@@ -1,8 +1,18 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Computed, ForeignKey, Index, Numeric, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    CheckConstraint,
+    Computed,
+    ForeignKey,
+    Index,
+    Numeric,
+    UniqueConstraint,
+    cast,
+    func,
+    select,
+)
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.db.base import Record
 from app.models.party import Party
@@ -25,7 +35,9 @@ class Invoice(Record):
         CheckConstraint("total = subtotal - discount_amount + tax_amount", name="total_adds_up"),
         # no upper bound: a duplicate payment can overpay an invoice and must be storable
         CheckConstraint("amount_paid >= 0", name="paid_not_negative"),
+        CheckConstraint("tax_pct BETWEEN 0 AND 100", name="tax_pct_range"),
         Index("ix_invoices_type_date", "invoice_type", "invoice_date"),
+        Index("ix_invoices_type_status_due", "invoice_type", "status", "due_date"),
         Index("ix_invoices_party_date", "party_id", "invoice_date"),
         Index("ix_invoices_party_total", "party_id", "total"),
     )
@@ -40,6 +52,8 @@ class Invoice(Record):
     invoice_number_normalized: Mapped[str] = mapped_column(index=True)
     invoice_date: Mapped[date]
     due_date: Mapped[date]
+    # kept so the edit form shows the rate that was entered, not one rebuilt from rounded tax
+    tax_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(0))
     subtotal: Mapped[Decimal] = mapped_column(MONEY)
     discount_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     tax_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
@@ -80,6 +94,7 @@ class Payment(Record):
         one_of("method", "bank", "upi", "cash", "cheque", "card"),
         CheckConstraint("amount > 0", name="amount_positive"),
         Index("ix_payments_party_date", "party_id", "payment_date"),
+        Index("ix_payments_direction_date", "direction", "payment_date"),
     )
 
     ref_code: Mapped[str] = mapped_column(reference_code("'PM-'"), unique=True)
@@ -124,3 +139,12 @@ class BankTransaction(Record):
     direction: Mapped[str]
     matched_payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"), unique=True)
     import_batch_id: Mapped[int | None] = mapped_column(ForeignKey("import_batches.id"))
+
+
+# How much of each payment is allocated to invoices; the rest is "unallocated".
+Payment.allocated_amount = column_property(
+    select(cast(func.coalesce(func.sum(PaymentAllocation.amount), 0), MONEY))
+    .where(PaymentAllocation.payment_id == Payment.id)
+    .correlate_except(PaymentAllocation)
+    .scalar_subquery()
+)

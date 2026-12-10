@@ -22,3 +22,8 @@ def normalize_invoice_number(number: str) -> str:
 
 def normalize_code(code: str) -> str:
     return code.strip().upper()
+
+
+def normalize_reference(reference: str | None) -> str:
+    """Bank and payment references compare like invoice numbers: 'utr 0042-x' -> 'UTR0042X'."""
+    return normalize_invoice_number(reference) if reference else ""

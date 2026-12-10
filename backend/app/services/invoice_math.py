@@ -8,6 +8,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
+MAX_MONEY = Decimal("999999999999.99")  # numeric(14, 2)
+MAX_QUANTITY = Decimal("999999999.999")  # numeric(12, 3)
 
 
 def round_money(value: Decimal) -> Decimal:
