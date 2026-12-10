@@ -184,7 +184,9 @@ const balanceTiles = computed<Tile[]>(() => {
     {
       label: 'Open flags',
       value: String(s.open_flags),
-      note: 'detection arrives in Phase 3',
+      note: 'from the latest detection run',
+      to: { name: 'detection' },
+      alert: s.open_flags > 0,
     },
   ]
 })

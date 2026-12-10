@@ -19,7 +19,7 @@ A run fits the model on current data and scores it. With a few thousand rows thi
 
 ## 2. Rule detectors
 
-Thresholds are configuration values and are stored with each run.
+Thresholds are configuration values (`backend/app/ml/params.py`) and are stored with each run. For a duplicate pair, the later record is flagged and the earlier one is named in the evidence.
 
 | Code | Condition | Points |
 |---|---|---|
@@ -27,21 +27,21 @@ Thresholds are configuration values and are stored with each run.
 | `DUP_INVOICE_NEAR` | Same party and total, dates within 7 days, different number | 55 |
 | `DUP_PAYMENT_REF` | Same external reference and amount | 85 |
 | `DUP_PAYMENT_NEAR` | Same party, direction and amount within 3 days | 60 |
-| `AMOUNT_OUTLIER` | Robust z-score above 3.5 against the party's earlier transactions (needs 8 or more) | 60 |
-| `FREQ_BURST` | Party's 7-day count far above its usual rate | 45 |
-| `NEW_PARTY_LARGE` | Fewer than 3 earlier transactions and amount above the 95th percentile | 50 |
-| `DISCOUNT_UNUSUAL` | Discount far above the party's usual level | 45 |
-| `PRICE_VARIATION` | Unit price differs more than 30% from the item's median (needs 5 or more) | 45 |
+| `AMOUNT_OUTLIER` | Invoice total with a robust z-score above 3.5 and at least 3 times the median of the party's earlier invoices of the same type (needs 8 or more) | 60 |
+| `FREQ_BURST` | At least 6 invoices from one party within 7 days, and 4 times its usual 7-day count (needs 8 earlier invoices) | 45 |
+| `NEW_PARTY_LARGE` | Fewer than 3 earlier invoices and a total above the 95th percentile of its type; parties already trading in the first 90 days of data are not new | 50 |
+| `DISCOUNT_UNUSUAL` | Discount at least 15 points above the party's median (fewer than 5 earlier invoices: the median of all earlier invoices of the type) | 45 |
+| `PRICE_VARIATION` | Unit price more than 30% from the item's median over the previous 180 days, per invoice type (needs 5 or more) | 45 |
 
-Robust z-score: `0.6745 × (x − median) / MAD`. It is not distorted by the outliers it is looking for. When MAD is zero, a ratio to the median is used.
+Robust z-score: `0.6745 × (x − median) / MAD`. It is not distorted by the outliers it is looking for. When MAD is zero, only the ratio to the median is used.
 
-Near-duplicate rules can hit legitimate recurring bills such as rent. The reviewer dismisses these, and the dismissal survives later runs.
+Near-duplicate rules can hit legitimate recurring bills such as rent, and seasonal bills such as electricity can trip `PRICE_VARIATION`. The reviewer dismisses these, and the dismissal survives later runs.
 
 ## 3. Isolation Forest
 
 **Idea:** random splits isolate unusual points in fewer steps than normal points.
 
-**Groups:** separate models for sales invoices, purchase invoices and payments. A group with fewer than 200 records is skipped and uses rules only.
+**Groups:** separate models for sales invoices, purchase invoices, payments received and payments made. A group with fewer than 200 records is skipped and uses rules only.
 
 **Features**
 
@@ -87,6 +87,17 @@ A script generates about 40 customers, 25 suppliers, 18 months of history, 3,000
 Reported measures: recall per anomaly type, precision of the top 50, and share of High flags that are injected cases.
 
 These results show the pipeline works on known patterns. They do **not** measure real-world fraud accuracy.
+
+Run `python -m scripts.evaluate_detection` from `backend/` after importing a generated dataset and running detection. Results with the default settings (December 2026, seed 42):
+
+| Measure | Result |
+|---|---|
+| Planted records caught | 165 of 166 (99%); every duplicate caught |
+| Precision of the top 50 alerts | 92% |
+| High alerts that are planted | 94% (48 High alerts) |
+| Alerts in total | 307, of which 183 carry a model signal (the model flags its top 3% by design) |
+
+`tests/test_detection.py` repeats this on seeds 42 and 7 and fails if every duplicate is not caught, if overall recall drops below 95%, or if either precision drops below 85%.
 
 ## 7. AI financial investigator
 

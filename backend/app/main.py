@@ -8,6 +8,7 @@ from app.api.v1 import (
     auth,
     bank_transactions,
     dashboard,
+    detection,
     health,
     imports,
     invoices,
@@ -42,3 +43,4 @@ app.include_router(invoices.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
 app.include_router(bank_transactions.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
+app.include_router(detection.router, prefix="/api/v1")

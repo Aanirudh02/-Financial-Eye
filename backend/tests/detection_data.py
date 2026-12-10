@@ -1,0 +1,31 @@
+"""Import a generated dataset through the API, for detection tests."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from scripts.generate_data import ANSWER_KEY_COLUMNS, answer_key_rows, generate, write
+
+FILES = [("parties", "parties"), ("invoices", "invoices"), ("payments", "payments")]
+
+
+def import_generated(client: TestClient, headers: dict, seed: int, folder: Path) -> list[dict]:
+    """Imports the dataset and returns its answer key rows (as the CSV would read)."""
+    data = generate(seed=seed)
+    write(data, folder)
+    for entity, name in FILES:
+        response = client.post(
+            f"/api/v1/imports/{entity}",
+            files={"file": (f"{name}.csv", (folder / f"{name}.csv").read_bytes())},
+            headers=headers,
+        )
+        assert response.status_code == 201 and response.json()["status"] == "completed", (
+            response.text
+        )
+    return [
+        {
+            column: "" if value is None else str(value)
+            for column, value in zip(ANSWER_KEY_COLUMNS, row, strict=True)
+        }
+        for row in answer_key_rows(data)
+    ]

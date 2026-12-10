@@ -3,6 +3,7 @@ import { setUnauthorizedHandler } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import BankView from '../views/BankView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import DetectionView from '../views/DetectionView.vue'
 import ImportView from '../views/ImportView.vue'
 import InvoiceDetailView from '../views/InvoiceDetailView.vue'
 import InvoiceFormView from '../views/InvoiceFormView.vue'
@@ -50,6 +51,7 @@ export const router = createRouter({
     },
     { path: '/payments/:id(\\d+)', name: 'payment', component: PaymentDetailView },
     { path: '/bank', name: 'bank', component: BankView },
+    { path: '/detection', name: 'detection', component: DetectionView },
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },
