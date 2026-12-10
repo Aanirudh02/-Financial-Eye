@@ -8,7 +8,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.security import read_access_token
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
+from app.ml.runner import SessionFactory
 from app.models import User
 
 DbSession = Annotated[Session, Depends(get_db)]
@@ -52,3 +53,11 @@ def today() -> date:
 
 
 Today = Annotated[date, Depends(today)]
+
+
+def session_factory() -> SessionFactory:
+    """Sessions for work that outlives the request (detection runs); tests override it."""
+    return SessionLocal
+
+
+Sessions = Annotated[SessionFactory, Depends(session_factory)]

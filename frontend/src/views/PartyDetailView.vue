@@ -125,7 +125,7 @@ const invoiceType = computed(() => (isCustomer.value ? 'sales' : 'purchase'))
         <div>
           <dt class="text-slate-500">Open flags</dt>
           <dd>{{ summary.open_flags }}</dd>
-          <dd class="text-xs text-slate-500">Detection arrives in Phase 3</dd>
+          <dd class="text-xs text-slate-500">from the latest detection run</dd>
         </div>
       </dl>
 

@@ -22,6 +22,9 @@
 - Bank auto-match: same direction and amount, bank date 2 days before to 5 days after the payment, cash excluded. A matching reference decides; a different reference rules a payment out; otherwise only a single candidate is matched. Ambiguous lines are left for a person.
 - Dashboard: sales, purchases, money received and paid follow the date range; receivables, payables, overdue, ageing and unallocated are balances today, whatever the range. "Today" comes from the `today` dependency in `app/api/deps.py` (tests override it with `set_today`).
 - Detection compares unit prices per invoice type and item: sales and purchase prices of the same item differ by design (purchases are about 68% of the sales price).
+- Detection lives in `backend/app/ml/` (params, frames, rules, anomaly, scoring, runner). Thresholds were tuned on seed 42 and checked on seed 7; the tuned values and evaluation results are in `docs/ML_PIPELINE.md`. For a duplicate pair the later record is flagged. Isolation Forest groups: sales invoices, purchase invoices, payments in, payments out.
+- Alerts are upserted per record: a run never changes status or notes; it clears the cached explanation only when the signals change; alerts no longer flagged become inactive, not deleted.
+- Runs execute as a FastAPI background task with their own session (`session_factory` dependency; tests override it). One run at a time; a run still "running" after 30 minutes is treated as dead. Run times use `clock_timestamp()`, because `now()` is the transaction start.
 - Generated data goes to `data/generated/` (gitignored); the answer key is in `data/generated/evaluation/` and is read only by evaluation. Purchases are calibrated to about 72% of sales.
 - `invoices.amount_paid` has no upper bound (only `>= 0`). The importer never allocates more than an invoice's balance, so overpayment shows as unallocated payments; the relaxed check is kept as a safety margin.
 - Import is all-or-nothing by default: a file with any invalid row imports nothing. `skip_invalid` saves only the valid rows (status `completed_with_errors`). Reason: duplicate invoices must be accepted, so re-uploading a corrected file after a partial import would duplicate rows.
@@ -31,13 +34,15 @@
 - Plan: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) and [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md)
 - How to run: [README.md](README.md)
 
-## Where we left off (10 December 2026, Phase 2 merged)
+## Where we left off (10 December 2026, Phase 3 built)
 
-- Phases 1 and 2 are merged into `main` locally (not pushed). Phase 2: invoice, payment, bank and dashboard endpoints; party summary; migration `0002`; pages for the dashboard, invoices (list, detail, form), payments (list, detail, form), bank statement with auto-match, and party detail. 148 backend tests pass; the frontend builds.
-- The local database is migrated to `0002`. Auto-match has not been run on it yet.
-- Not built (optional in the plan): manual bank match/unmatch screen; risk distribution chart.
+- Phases 1 and 2 are merged into `main` and pushed to GitHub.
+- Phase 3 (detection) is built on `feature/phase-3` (not merged or pushed): nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
+- On seed 42: 165 of 166 planted records caught (all duplicates), top-50 precision 92%, 94% of High alerts planted. Known false positives: seasonal electricity bills (PRICE_VARIATION) and normal invoices inside a planted burst.
+- The local database has four detection runs (runs 1 to 3 show about 0.1 s because they ran before the timing fix) and 307 active alerts.
+- Waiting on: the user's review of Phase 3. Then merge and start Phase 4 (investigation queue, notes, AI explanations), only when the user says so.
 - UI plan: during Phases 3 and 4, fix only real problems and keep new screens in the current simple style. A full design pass (colours, spacing, dashboard polish, dark mode, mobile) comes as its own phase after Phase 4, before deployment.
-- Next: Phase 3 (detection), but only when the user says to start it.
+- Not built (optional in the plan): manual bank match/unmatch screen; risk distribution chart.
 - The local database holds the seed-42 generated data, imported through the importer, and a local admin `admin@example.com` (password given to the user in chat, not stored here). Uploading the same generated files again is refused as a duplicate; use another `--seed` or reset the database.
 - Postponed: rate limit on login to Phase 5 as planned.
 
@@ -45,5 +50,5 @@
 
 - Docker Desktop is installed per-user: `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
 - Tests run against `financial_eye_test`, created and migrated automatically; they never touch the development database.
-- `uvicorn --reload` on this machine sometimes misses changes to `app/main.py`; restart the server if a change does not show.
+- `uvicorn --reload` on this machine is unreliable: it has missed changes to `app/main.py` and once logged a reload without starting the new process, so old code kept running. Restart the server after backend changes, or run without `--reload`.
 - Tests can get signed-in headers with the `headers_for(role)` fixture in `conftest.py`.

@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 2 (invoices, payments, dashboard) complete.** Sign-in, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching and the dashboard work. Detection comes in Phase 3.
+> **Status: Phase 3 (detection) built, awaiting review.** Sign-in, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard and detection (rules plus Isolation Forest) work. The investigation queue and AI explanations come in Phase 4.
 
 ## What the MVP does
 
