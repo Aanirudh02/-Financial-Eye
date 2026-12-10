@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { ApiError, type Page } from '../api/client'
 import { listParties, type Party, type PartyType } from '../api/parties'
 import PartyForm from '../components/PartyForm.vue'
@@ -137,7 +138,9 @@ const tabs: { label: string; value: PartyType | undefined }[] = [
             class="border-b border-slate-100 last:border-0"
           >
             <td class="px-4 py-2 font-mono">{{ party.code }}</td>
-            <td class="px-4 py-2">{{ party.name }}</td>
+            <td class="px-4 py-2">
+              <RouterLink :to="`/parties/${party.id}`" class="underline">{{ party.name }}</RouterLink>
+            </td>
             <td class="px-4 py-2 capitalize">{{ party.party_type }}</td>
             <td class="px-4 py-2">{{ party.tax_id ?? '—' }}</td>
             <td class="px-4 py-2">{{ party.email ?? '—' }}</td>
