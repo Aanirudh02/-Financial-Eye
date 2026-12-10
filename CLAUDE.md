@@ -31,13 +31,13 @@
 - Plan: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) and [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md)
 - How to run: [README.md](README.md)
 
-## Where we left off (10 December 2026)
+## Where we left off (10 December 2026, Phase 2 merged)
 
-- Phase 1 is merged into `main` locally (not pushed).
-- Phase 2 is built on `feature/phase-2` (not merged or pushed): invoice, payment, bank and dashboard endpoints; party summary; migration `0002`; pages for the dashboard, invoices (list, detail, form), payments (list, detail, form), bank statement with auto-match, and party detail. 148 backend tests pass; the frontend builds.
+- Phases 1 and 2 are merged into `main` locally (not pushed). Phase 2: invoice, payment, bank and dashboard endpoints; party summary; migration `0002`; pages for the dashboard, invoices (list, detail, form), payments (list, detail, form), bank statement with auto-match, and party detail. 148 backend tests pass; the frontend builds.
 - The local database is migrated to `0002`. Auto-match has not been run on it yet.
 - Not built (optional in the plan): manual bank match/unmatch screen; risk distribution chart.
-- Waiting on: the user's review of Phase 2 in the browser. Then merge and start Phase 3 (detection).
+- UI plan: during Phases 3 and 4, fix only real problems and keep new screens in the current simple style. A full design pass (colours, spacing, dashboard polish, dark mode, mobile) comes as its own phase after Phase 4, before deployment.
+- Next: Phase 3 (detection), but only when the user says to start it.
 - The local database holds the seed-42 generated data, imported through the importer, and a local admin `admin@example.com` (password given to the user in chat, not stored here). Uploading the same generated files again is refused as a duplicate; use another `--seed` or reset the database.
 - Postponed: rate limit on login to Phase 5 as planned.
 
