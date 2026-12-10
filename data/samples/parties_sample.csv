@@ -1,0 +1,5 @@
+party_type,code,name,tax_id,email,phone
+customer,DEMO-C1,Demo Lighting Contractors Pvt Ltd,,accounts@demolighting.example,
+customer,DEMO-C2,Demo Builders LLP,,,
+supplier,DEMO-S1,Demo Cable Industries Ltd,,billing@democable.example,
+supplier,DEMO-S2,Demo Power Equipment & Co,,,

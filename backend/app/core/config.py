@@ -13,6 +13,9 @@ class Settings(BaseSettings):
         "postgresql+psycopg://financial_eye:financial_eye_local@127.0.0.1:5432/financial_eye"
     )
     cors_origins: str = "http://localhost:5180"
+    # no default: the API refuses to start without a real secret
+    jwt_secret: str = ""
+    jwt_expire_hours: int = 8
 
     @property
     def cors_origin_list(self) -> list[str]:
