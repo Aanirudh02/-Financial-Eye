@@ -1,5 +1,7 @@
 # Database Schema
 
+> Describes the MVP as built. Planned changes for multi-company, investigation, AI, ML and forecasting are in [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md) (sections 3 and 4).
+
 PostgreSQL. All tables have `id BIGINT` identity primary keys and `created_at TIMESTAMPTZ`. Money is `NUMERIC(14,2)`, never floating point.
 
 ## ER diagram

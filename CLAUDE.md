@@ -21,6 +21,13 @@
 - Duplicates typed into the invoice or payment form are saved with warnings, never blocked.
 - Bank auto-match: same direction and amount, bank date 2 days before to 5 days after the payment, cash excluded. A matching reference decides; a different reference rules a payment out; otherwise only a single candidate is matched. Ambiguous lines are left for a person.
 - Dashboard: sales, purchases, money received and paid follow the date range; receivables, payables, overdue, ageing and unallocated are balances today, whatever the range. "Today" comes from the `today` dependency in `app/api/deps.py` (tests override it with `set_today`).
+- Enhancement decisions (11 December 2026, details in `docs/ENHANCEMENT_PLAN.md`):
+  - Tenancy: shared tables with `company_id`, request header `X-Company-Id`, membership check (unknown company → 404), PostgreSQL row-level security as a safety net, composite foreign keys. Roles are per company; `users.role` becomes memberships plus `is_superuser`. The consolidated view covers only the user's own companies.
+  - No ML data pooling across companies; small companies fall back to rules and the statistical detector.
+  - No new services; new library only `xgboost` (CPU), kept only if it beats scikit-learn's gradient boosting. SHAP via XGBoost's own `pred_contribs`. Forecasting in NumPy.
+  - Alert statuses become open, in_review, resolved (with an outcome), false_alarm. Resolved and false alarm are the labels for feedback learning.
+  - AI sees only evidence packs built by services; every output is validated (citations, numbers, no confirmed-fraud claims) with retry and template fallback.
+  - ML evaluation: seeds 42 (develop), 7 (validate), 1234 (test, looked at once); months 1–24 train, 25–30 validate, 31–36 test. Known leaks to fix first: new-party percentile over all invoices, Isolation Forest fitted on the whole period.
 - Detection compares unit prices per invoice type and item: sales and purchase prices of the same item differ by design (purchases are about 68% of the sales price).
 - Detection lives in `backend/app/ml/` (params, frames, rules, anomaly, scoring, runner). Thresholds were tuned on seed 42 and checked on seed 7; the tuned values and evaluation results are in `docs/ML_PIPELINE.md`. For a duplicate pair the later record is flagged. Isolation Forest groups: sales invoices, purchase invoices, payments in, payments out.
 - Alerts are upserted per record: a run never changes status or notes; it clears the cached explanation only when the signals change; alerts no longer flagged become inactive, not deleted.
@@ -31,18 +38,19 @@
 
 ## Where things are
 
-- Plan: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) and [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md)
+- Plan: [docs/ENHANCEMENT_PLAN.md](docs/ENHANCEMENT_PLAN.md) (current, Phases 4–11), [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md), [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (MVP)
 - How to run: [README.md](README.md)
 
-## Where we left off (10 December 2026, Phase 3 merged)
+## Where we left off (11 December 2026, enhancement plan approved)
 
 - Phases 1 and 2 are merged into `main` and pushed to GitHub.
-- Phase 3 (detection) is merged into `main` (not yet pushed): nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
+- Phase 3 (detection) is merged into `main` and pushed: nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
 - On seed 42: 165 of 166 planted records caught (all duplicates), top-50 precision 92%, 94% of High alerts planted. Known false positives: seasonal electricity bills (PRICE_VARIATION) and normal invoices inside a planted burst.
 - The local database has four detection runs (runs 1 to 3 show about 0.1 s because they ran before the timing fix) and 307 active alerts.
-- Next: Phase 4 (investigation queue, notes, AI explanations), only when the user says so. The user is getting a Gemini API key; it goes in `.env` as `LLM_API_KEY`, never committed.
-- UI plan: during Phases 3 and 4, fix only real problems and keep new screens in the current simple style. A full design pass (colours, spacing, dashboard polish, dark mode, mobile) comes as its own phase after Phase 4, before deployment.
-- UI wishes from the user for the design phase after Phase 4 (decide there, build as needed):
+- The user approved an enhancement roadmap (multi-company, forecasting, risk profiles, advanced transaction analysis, advanced ML, investigation centre, AI). The plan is in `docs/ENHANCEMENT_PLAN.md`; nothing of it is built. New order: 4 multi-company, 5 investigation centre, 6 AI, 7 UI design, 8 risk profiles and new rules, 9 advanced ML, 10 forecasting, 11 reports, hardening and deployment.
+- Next: Phase 4 (multi-company foundation), only when the user says so. The user is getting a Gemini API key; it goes in `.env` as `LLM_API_KEY`, never committed.
+- UI plan: until Phase 7, fix only real problems and keep new screens in the current simple style. Phase 7 is the full design pass (after investigation and AI, as agreed), so Phases 8–10 are built in the final style.
+- UI wishes from the user for the design phase (Phase 7):
   - Pagination as `<` `>` buttons with a rows-per-page picker (10/25/50/100) and "1–10 of N".
   - Edit opens in a dialog; every list row has edit and delete actions.
   - General CSS polish.

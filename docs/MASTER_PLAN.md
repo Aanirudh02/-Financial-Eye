@@ -1,5 +1,18 @@
 # Master Plan
 
+> **Update, 11 December 2026.** The MVP below is built (Phases 0–3). An enhancement to a multi-company AI financial intelligence and anomaly detection platform is approved: see [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md). These decisions below are changed by it:
+>
+> | Decision | Was | Now |
+> |---|---|---|
+> | Tenancy | One organisation | Many companies in one app; `company_id` on every company table, PostgreSQL row-level security, per-company roles |
+> | XGBoost | Postponed | Planned in Phase 9, trained only when a company has enough reviewed alerts |
+> | SHAP | Not planned | XGBoost's built-in SHAP values; no `shap` library |
+> | Risk score | Strongest signal + 10 per extra | Kept until an evaluated aggregation method beats it (Phase 9) |
+> | File storage | Uploads parsed and discarded | Same for imports; investigation attachments stored in PostgreSQL with strict limits |
+> | Forecasting | Not planned | Phase 10, simple methods chosen by backtest |
+>
+> Everything else below still holds.
+
 ## 1. Goal
 
 Deliver a working, deployed AI + ML MVP in three focused days (about 35 hours). The demo story is:

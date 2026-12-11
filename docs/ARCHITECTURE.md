@@ -1,5 +1,7 @@
 # Architecture
 
+> Describes the MVP as built. Planned changes for multi-company, investigation, AI, ML and forecasting are in [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md) (sections 3 and 4).
+
 ## 1. System architecture
 
 ```mermaid

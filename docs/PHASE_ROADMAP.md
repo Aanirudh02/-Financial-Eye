@@ -1,5 +1,32 @@
 # Phase Roadmap
 
+## Current roadmap (approved 11 December 2026)
+
+The MVP (Phases 0–3) is done. The approved enhancement turns Financial Eye into a multi-company AI financial intelligence and anomaly detection platform. Full technical plan: [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md).
+
+| Phase | Name | Hours | Status |
+|---|---|---|---|
+| 0 | Setup | — | ✅ Done |
+| 1 | Data foundation | — | ✅ Done |
+| 2 | Invoices, payments, dashboard | — | ✅ Done |
+| 3 | Detection: 9 rules, Isolation Forest, scoring | — | ✅ Done |
+| 4 | Multi-company foundation | 14–18 | Next, when the user says so |
+| 5 | Investigation centre | 8–11 | Planned |
+| 6 | AI: explanations, assistant, reports | 12–16 | Planned |
+| 7 | UI design (Emerald Ledger, light and dark) | 10–14 | Planned |
+| 8 | Risk profiles and advanced transaction analysis | 12–16 | Planned |
+| 9 | Advanced ML (LOF, statistical, feedback, XGBoost, evaluated aggregation) | 20–28 | Planned |
+| 10 | Financial intelligence and forecasting | 10–14 | Planned |
+| 11 | Reports, hardening, deployment | 8–12 | Planned |
+
+Total for Phases 4–11: about 94–129 hours. Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
+
+---
+
+## Original MVP plan (kept for history)
+
+The phases below were the plan for the MVP. Phases 0–3 were built from it. Its Phases 4 and 5 are replaced by Phases 4–11 above; multi-company and XGBoost, postponed here, are now approved.
+
 About **35 hours over 3 days**, with Claude Code writing most of the code and you reviewing it. The estimates have little spare time.
 
 | Day | Phases | Hours | End of day |
