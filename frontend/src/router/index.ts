@@ -5,6 +5,7 @@ import BankView from '../views/BankView.vue'
 import CompaniesView from '../views/CompaniesView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import AlertDetailView from '../views/AlertDetailView.vue'
+import AssistantView from '../views/AssistantView.vue'
 import DetectionView from '../views/DetectionView.vue'
 import ImportView from '../views/ImportView.vue'
 import InvestigationView from '../views/InvestigationView.vue'
@@ -18,6 +19,7 @@ import PartyDetailView from '../views/PartyDetailView.vue'
 import PaymentDetailView from '../views/PaymentDetailView.vue'
 import PaymentFormView from '../views/PaymentFormView.vue'
 import PaymentsView from '../views/PaymentsView.vue'
+import ReportView from '../views/ReportView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -60,6 +62,8 @@ export const router = createRouter({
     { path: '/detection', name: 'detection', component: DetectionView },
     { path: '/investigation', name: 'investigation', component: InvestigationView },
     { path: '/investigation/:id(\\d+)', name: 'alert', component: AlertDetailView },
+    { path: '/investigation/:id(\\d+)/report', name: 'alert-report', component: ReportView },
+    { path: '/assistant', name: 'assistant', component: AssistantView },
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },

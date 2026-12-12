@@ -408,7 +408,6 @@ def detail(db: Session, alert: Alert, can_edit: bool) -> AlertOut:
             )
             for event, email in audit.events_for(db, company_id, audit.ALERT, alert.id)
         ],
-        explanation=alert.explanation,
         can_edit=can_edit,
     )
 
@@ -491,6 +490,8 @@ def update_alert(db: Session, alert: Alert, user: User, change: AlertUpdate) -> 
         audit.record(db, alert.company_id, user, "alert.status_changed", audit.ALERT, alert.id,
                      **event)  # fmt: skip
         alert.status = target
+        # the explanation describes the review status, and an outcome changes what it may say
+        alert.explanation_id = None
         if target in CLOSED_STATUSES:
             alert.closed_at, alert.closed_by = now, user.id
         else:  # reopened, or back to open
@@ -498,6 +499,7 @@ def update_alert(db: Session, alert: Alert, user: User, change: AlertUpdate) -> 
     elif target == "resolved" and outcome != alert.outcome:
         audit.record(db, alert.company_id, user, "alert.outcome_changed", audit.ALERT, alert.id,
                      **{"from": alert.outcome, "to": outcome})  # fmt: skip
+        alert.explanation_id = None
     alert.outcome = outcome
 
     if change.note:

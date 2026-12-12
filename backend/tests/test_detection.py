@@ -18,7 +18,7 @@ from app.ml.signals import Signal
 from app.models import Alert, AlertNote, AlertSignal, Company, DetectionRun, User
 from scripts.evaluate_detection import evaluate
 from tests.detection_data import import_generated
-from tests.helpers import make_invoice, make_party, make_payment
+from tests.helpers import make_invoice, make_party, make_payment, stored_explanation
 
 URL = "/api/v1/detection/runs"
 START = date(2026, 1, 1)
@@ -178,7 +178,8 @@ def test_run_flags_duplicates_and_keeps_review_data(
     # a reviewer's decision, note and explanation survive the next run when nothing changed
     invoice_alert.status = "false_alarm"
     invoice_alert.closed_at = datetime.now(UTC)
-    invoice_alert.explanation = "cached text"
+    cached = stored_explanation(db, invoice_alert.company_id, invoice_alert.id)
+    invoice_alert.explanation_id = cached
     reviewer = db.scalar(select(User))
     db.add(AlertNote(company_id=invoice_alert.company_id, alert_id=invoice_alert.id,
                      user_id=reviewer.id, note="checked"))  # fmt: skip
@@ -188,7 +189,7 @@ def test_run_flags_duplicates_and_keeps_review_data(
     db.expire_all()
     again = db.get(Alert, invoice_alert.id)
     assert again.status == "false_alarm"
-    assert again.explanation == "cached text"
+    assert again.explanation_id == cached
     assert again.last_run_id == second.json()["id"]
     assert db.scalar(select(AlertNote).where(AlertNote.alert_id == again.id)).note == "checked"
 
@@ -215,11 +216,11 @@ def test_changed_signals_clear_the_cached_explanation(db: Session, company: Comp
 
     _store(db, company.id, runs[0], [Scored("invoice", 1, 85, "high", [duplicate])])
     alert = db.scalar(select(Alert).where(Alert.entity_id == 1))
-    alert.explanation = "cached"
+    alert.explanation_id = stored_explanation(db, company.id, alert.id)
     _store(db, company.id, runs[1], [Scored("invoice", 1, 85, "high", [duplicate])])
-    assert alert.explanation == "cached"  # same reasons: the explanation still fits
+    assert alert.explanation_id is not None  # same reasons: the explanation still fits
     _store(db, company.id, runs[2], [Scored("invoice", 1, 95, "high", [duplicate, burst])])
-    assert alert.explanation is None and alert.risk_score == 95
+    assert alert.explanation_id is None and alert.risk_score == 95
     codes = db.scalars(select(AlertSignal.code).where(AlertSignal.alert_id == alert.id)).all()
     assert sorted(codes) == ["DUP_INVOICE_EXACT", "FREQ_BURST"]
 

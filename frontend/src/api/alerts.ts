@@ -1,3 +1,4 @@
+import type { AiResult } from './ai'
 import { apiDownload, apiGet, apiPatch, apiPost, apiUpload, type Page } from './client'
 
 export type AlertLevel = 'high' | 'medium' | 'low'
@@ -111,8 +112,9 @@ export interface Alert extends AlertSummary {
   notes: Note[]
   attachments: Attachment[]
   history: HistoryEvent[]
-  explanation: string | null
   can_edit: boolean
+  /** the cached AI explanation, if there is one */
+  explanation: AiResult | null
 }
 
 export interface Assignee {

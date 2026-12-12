@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ai.client import LLMClient, get_llm
 from app.core.security import read_access_token
 from app.db.session import SessionLocal, get_db, scope_session
 from app.ml.runner import SessionFactory
@@ -149,6 +150,10 @@ def today() -> date:
 
 
 Today = Annotated[date, Depends(today)]
+
+
+Llm = Annotated[LLMClient | None, Depends(get_llm)]
+"""The configured AI model, or None without a key; tests override `get_llm` with a fake."""
 
 
 def session_factory() -> SessionFactory:

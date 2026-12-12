@@ -62,6 +62,7 @@ class Alert(Record):
         UniqueConstraint("company_id", "entity_type", "entity_id"),
         UniqueConstraint("company_id", "id"),
         same_company("last_run_id", "detection_runs"),
+        same_company("explanation_id", "ai_outputs"),
         Index("ix_alerts_status", "company_id", "status", "risk_score"),
         Index("ix_alerts_assigned_to", "company_id", "assigned_to"),
     )
@@ -75,7 +76,8 @@ class Alert(Record):
     status: Mapped[str] = mapped_column(default="open")
     last_run_id: Mapped[int] = mapped_column(BigInteger)
     is_active: Mapped[bool] = mapped_column(default=True)
-    explanation: Mapped[str | None]
+    # the cached AI explanation; a run clears it when the signals change
+    explanation_id: Mapped[int | None] = mapped_column(BigInteger)
     assigned_to: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     outcome: Mapped[str | None]

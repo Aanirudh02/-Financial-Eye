@@ -13,6 +13,7 @@ const links = computed(() => [
   { to: '/bank', label: 'Bank', exact: false },
   { to: '/investigation', label: 'Investigation', exact: false },
   { to: '/detection', label: 'Detection', exact: false },
+  { to: '/assistant', label: 'Assistant', exact: false },
   { to: '/parties', label: 'Customers and suppliers', exact: false },
   { to: '/import', label: 'Import', exact: false },
   ...(auth.canManageCompanies ? [{ to: '/companies', label: 'Companies', exact: false }] : []),

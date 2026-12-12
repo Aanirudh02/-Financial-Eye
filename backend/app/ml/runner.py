@@ -158,7 +158,7 @@ def _store(db: Session, company_id: int, run_id: int, scored: list[Scored]) -> N
         else:
             previous = old_signals.get(alert.id, [])
             if _signature(previous) != _signature(record.signals):
-                alert.explanation = None  # the cached explanation described other reasons
+                alert.explanation_id = None  # the cached explanation described other reasons
             for signal in previous:
                 db.delete(signal)
             alert.risk_score = record.risk_score

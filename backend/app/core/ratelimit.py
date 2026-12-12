@@ -83,3 +83,36 @@ class LoginLimiter:
 
 
 login_limiter = LoginLimiter()
+
+
+class RequestLimiter:
+    """At most `limit` requests per key in a sliding window (AI calls per user, by default per
+    minute). In memory, like the login limiter, with the same single-instance caveat."""
+
+    def __init__(
+        self, limit: int, window: float = 60.0, clock: Callable[[], float] = time.monotonic
+    ):
+        self.limit = limit
+        self.window = window
+        self.clock = clock
+        self._hits: dict[object, deque[float]] = {}
+        self._lock = Lock()
+
+    def take(self, key: object) -> int:
+        """Counts a request and returns 0, or returns the seconds to wait (nothing is counted)."""
+        now = self.clock()
+        with self._lock:
+            if len(self._hits) > _PURGE_ABOVE:
+                cutoff = now - self.window
+                self._hits = {k: v for k, v in self._hits.items() if v and v[-1] > cutoff}
+            hits = self._hits.setdefault(key, deque())
+            while hits and hits[0] <= now - self.window:
+                hits.popleft()
+            if len(hits) >= self.limit:
+                return max(1, math.ceil(hits[0] + self.window - now))
+            hits.append(now)
+            return 0
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()

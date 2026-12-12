@@ -63,3 +63,18 @@ def make_payment(
     response = client.post("/api/v1/payments", json=body, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()["payment"]
+
+
+def stored_explanation(db, company_id: int, alert_id: int) -> int:
+    """An explanation row in ai_outputs, as if the AI had written one; returns its id."""
+    from app.models import AiOutput
+
+    row = AiOutput(
+        company_id=company_id, kind="explanation", subject_type="alert", subject_id=alert_id,
+        prompt_version="test", model="fake-model", input_hash="x",
+        output={"summary": "cached text", "points": [], "caveats": []},
+        validation={"attempts": []}, used_fallback=False, called_model=True,
+    )  # fmt: skip
+    db.add(row)
+    db.flush()
+    return row.id

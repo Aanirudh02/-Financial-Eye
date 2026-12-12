@@ -7,9 +7,11 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 
-from app.api.deps import CompanyScope, CompanyWriter, DbSession
+from app.ai import service as ai_service
+from app.api.deps import CompanyScope, CompanyWriter, DbSession, Llm, Today
 from app.api.pagination import Page, Paging, order_by, paginate
 from app.models import Alert, AlertAttachment
+from app.schemas.ai import AiResult
 from app.schemas.alerts import (
     AlertLevel,
     AlertOut,
@@ -18,12 +20,14 @@ from app.schemas.alerts import (
     AlertUpdate,
     AssigneeOut,
     AttachmentOut,
+    CaseReport,
     EntityType,
     NoteCreate,
     NoteOut,
 )
 from app.services import alerts as service
-from app.services import attachments, audit
+from app.services import attachments, audit, dashboard
+from app.services.parties import get_party
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -101,10 +105,63 @@ def list_assignees(db: DbSession, ctx: CompanyScope) -> list[AssigneeOut]:
     return service.assignees(db, ctx.company_id)
 
 
+def case(db: DbSession, alert: Alert, can_edit: bool) -> AlertOut:
+    out = service.detail(db, alert, can_edit=can_edit)
+    out.explanation = ai_service.cached_explanation(db, alert)
+    return out
+
+
+def _too_many(error: ai_service.RateLimited) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=str(error),
+        headers={"Retry-After": str(error.retry_after)},
+    )
+
+
 @router.get("/{alert_id}")
 def get(alert_id: int, db: DbSession, ctx: CompanyScope) -> AlertOut:
     alert = get_or_404(db, ctx.company_id, alert_id)
-    return service.detail(db, alert, can_edit=ctx.can_write)
+    return case(db, alert, can_edit=ctx.can_write)
+
+
+@router.post("/{alert_id}/explain")
+def explain(
+    alert_id: int,
+    db: DbSession,
+    ctx: CompanyScope,
+    llm: Llm,
+    today: Today,
+    refresh: Annotated[bool, Query(description="Write a new one, even if one is cached")] = False,
+) -> AiResult:
+    """Why the record was flagged and what to check: the cached AI text, a new one checked by the
+    validator, or the standard text when AI is not set up or its text fails the checks."""
+    alert = get_or_404(db, ctx.company_id, alert_id)
+    try:
+        out = ai_service.explain(db, alert, ctx.user, llm, today, refresh=refresh)
+    except ai_service.RateLimited as error:
+        raise _too_many(error) from error
+    db.commit()
+    return out
+
+
+@router.post("/{alert_id}/report")
+def report(alert_id: int, db: DbSession, ctx: CompanyScope, llm: Llm, today: Today) -> CaseReport:
+    """An investigation report: facts from the database, a narrative from AI (checked) or the
+    standard text."""
+    alert = get_or_404(db, ctx.company_id, alert_id)
+    try:
+        detail, narrative = ai_service.report(db, alert, ctx.user, llm, today)
+    except ai_service.RateLimited as error:
+        raise _too_many(error) from error
+    db.commit()
+    party = None
+    if detail.record is not None:
+        found = get_party(db, ctx.company_id, detail.record.party.id)
+        party = dashboard.party_summary(db, found, today) if found else None
+    detail.can_edit = ctx.can_write
+    detail.explanation = ai_service.cached_explanation(db, alert)
+    return CaseReport(case=detail, party=party, narrative=narrative, generated_on=today)
 
 
 @router.patch("/{alert_id}")
@@ -118,7 +175,7 @@ def update(alert_id: int, body: AlertUpdate, db: DbSession, ctx: CompanyWriter) 
     except service.AlertError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     db.commit()
-    return service.detail(db, alert, can_edit=True)
+    return case(db, alert, can_edit=True)
 
 
 @router.post("/{alert_id}/notes", status_code=status.HTTP_201_CREATED)

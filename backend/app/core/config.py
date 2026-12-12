@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     # no default: the API refuses to start without a real secret
     jwt_secret: str = ""
     jwt_expire_hours: int = 8
+    # Optional. Without a key, explanations and reports use templates and questions are off.
+    llm_provider: str = "gemini"
+    llm_model: str = ""  # empty: the provider's default (app/ai/client.py)
+    # Gemini's Flash alias once took 55 s for a trivial prompt, so allow well above 30 s
+    llm_timeout_seconds: float = 90.0
+    llm_api_key: str = ""
+    # AI calls made for one user in a minute, and for one company in a day
+    ai_requests_per_minute: int = 10
+    ai_daily_cap_per_company: int = 300
 
     @property
     def cors_origin_list(self) -> list[str]:
