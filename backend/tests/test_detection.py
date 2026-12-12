@@ -1,5 +1,5 @@
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -176,7 +176,8 @@ def test_run_flags_duplicates_and_keeps_review_data(
     assert signal_row.evidence["related"] == [first["ref_code"]]
 
     # a reviewer's decision, note and explanation survive the next run when nothing changed
-    invoice_alert.status = "dismissed"
+    invoice_alert.status = "false_alarm"
+    invoice_alert.closed_at = datetime.now(UTC)
     invoice_alert.explanation = "cached text"
     reviewer = db.scalar(select(User))
     db.add(AlertNote(company_id=invoice_alert.company_id, alert_id=invoice_alert.id,
@@ -186,7 +187,7 @@ def test_run_flags_duplicates_and_keeps_review_data(
     assert second.status_code == 202
     db.expire_all()
     again = db.get(Alert, invoice_alert.id)
-    assert again.status == "dismissed"
+    assert again.status == "false_alarm"
     assert again.explanation == "cached text"
     assert again.last_run_id == second.json()["id"]
     assert db.scalar(select(AlertNote).where(AlertNote.alert_id == again.id)).note == "checked"
@@ -196,7 +197,7 @@ def test_run_flags_duplicates_and_keeps_review_data(
     client.post(URL, headers=writer)
     db.expire_all()
     gone = db.get(Alert, invoice_alert.id)
-    assert gone.is_active is False and gone.status == "dismissed"
+    assert gone.is_active is False and gone.status == "false_alarm"
 
 
 def test_changed_signals_clear_the_cached_explanation(db: Session, company: Company):

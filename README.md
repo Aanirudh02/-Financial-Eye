@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 4 (multi-company) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up) and detection (rules plus Isolation Forest, per company) work. The investigation centre comes in Phase 5 and AI in Phase 6 (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
+> **Status: Phase 5 (investigation centre) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up) and detection (rules plus Isolation Forest, per company) and the investigation centre (queue, cases, notes, attachments, audit trail) work. AI comes in Phase 6 (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
 
 ## What the MVP does
 
@@ -57,6 +57,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+**Sign-in limit:** five failed sign-ins for the same email from the same address, or thirty from one address, block further attempts for 15 minutes (HTTP 429). The counts are kept in the server process's memory, so a restart resets them and several server processes would each count alone. Behind a proxy, start uvicorn with `--proxy-headers` so the visitor's address is used, not the proxy's.
 
 **Sample data:** `cd backend; .venv\Scripts\python -m scripts.generate_data --xlsx` writes a synthetic distributor's books (about 3,100 invoices and 2,900 payments over 18 months) to `data/generated/`, with about 3% injected anomalies. The answer key goes to `data/generated/evaluation/` and is only for measuring detection; never import it. The same `--seed` always gives the same files.
 

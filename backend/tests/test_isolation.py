@@ -51,6 +51,12 @@ FOREIGN_ID = {
     ("GET", "/payments/{payment_id}"): ("payment", None),
     ("GET", "/imports/{batch_id}"): ("batch", None),
     ("GET", "/detection/runs/{run_id}"): ("run", None),
+    ("GET", "/parties/{party_id}/alerts"): ("party", None),
+    ("GET", "/alerts/{alert_id}"): ("alert", None),
+    ("PATCH", "/alerts/{alert_id}"): ("alert", {"status": "in_review"}),
+    ("POST", "/alerts/{alert_id}/notes"): ("alert", {"note": "taking over"}),
+    # B's alert id stands in for the attachment id too: the alert is looked up first
+    ("GET", "/alerts/{alert_id}/attachments/{attachment_id}"): ("alert", None),
 }
 # lists and figures: checked in test_lists_and_figures_show_only_own_company
 LISTS = {
@@ -60,6 +66,8 @@ LISTS = {
     ("GET", "/bank-transactions"),
     ("GET", "/imports"),
     ("GET", "/detection/runs"),
+    ("GET", "/alerts"),
+    ("GET", "/alerts/assignees"),
     ("GET", "/dashboard/summary"),
     ("GET", "/dashboard/monthly"),
     ("GET", "/dashboard/ageing"),
@@ -73,6 +81,7 @@ WRITES = {
     ("POST", "/imports/{entity}"),
     ("POST", "/bank-transactions/auto-match"),
     ("POST", "/detection/runs"),
+    ("POST", "/alerts/{alert_id}/attachments"),
 }
 # same for every company
 SHARED = {("GET", "/imports/templates/{entity}"): "an empty template file"}
@@ -163,7 +172,17 @@ def seed(client: TestClient, headers: dict, only_code: str, bank_reference: str)
     assert batch.status_code == 201, batch.text
     run = client.post(f"{API}/detection/runs", headers=headers)
     assert run.status_code == 202, run.text
+    alerts = client.get(f"{API}/alerts", headers=headers).json()["items"]
+    assert len(alerts) == 1, alerts  # the duplicated invoice
+    upload = client.post(
+        f"{API}/alerts/{alerts[0]['id']}/attachments",
+        files={"file": ("proof.csv", b"a,b\n1,2\n")},
+        headers=headers,
+    )
+    assert upload.status_code == 201, upload.text
     return {
+        "alert": alerts[0]["id"],
+        "attachment": upload.json()["id"],
         "party": customer["id"],
         "only_party": only["id"],
         "invoice": invoice["id"],
@@ -226,6 +245,8 @@ def test_lists_and_figures_show_only_own_company(client, two):
     assert _ids(client, f"{API}/payments", headers) == {a["payment"]}
     assert _ids(client, f"{API}/imports", headers) == {a["batch"]}
     assert _ids(client, f"{API}/detection/runs", headers) == {a["run"]}
+    assert _ids(client, f"{API}/alerts", headers) == {a["alert"]}
+    assert _ids(client, f"{API}/alerts", two["headers_b"]) == {b_alert(two)}
     lines = client.get(f"{API}/bank-transactions", headers=headers).json()["items"]
     assert len(lines) == 1 and lines[0]["external_reference"] == "NOTHING-MATCHES"
 
@@ -241,8 +262,21 @@ def test_lists_and_figures_show_only_own_company(client, two):
     assert [row["party"]["id"] for row in top] == [a["party"]]
 
 
+def b_alert(two) -> int:
+    return two["b"]["alert"]
+
+
 def test_writes_stay_inside_the_company(client, db: Session, two):
     a, b, headers = two["a"], two["b"], two["headers_a"]
+
+    # nothing can be attached to B's case, and B's file cannot be fetched through A's case
+    upload = client.post(f"{API}/alerts/{b['alert']}/attachments", headers=headers,
+                         files={"file": ("x.csv", b"a,b\n")})  # fmt: skip
+    assert upload.status_code == 404
+    path = f"{API}/alerts/%s/attachments/%s"
+    assert client.get(path % (b["alert"], b["attachment"]), headers=headers).status_code == 404
+    assert client.get(path % (a["alert"], b["attachment"]), headers=headers).status_code == 404
+    assert client.get(path % (a["alert"], a["attachment"]), headers=headers).status_code == 200
 
     # a party created in A is not in B, even with the same code as B's
     created = client.post(f"{API}/parties", headers=headers,

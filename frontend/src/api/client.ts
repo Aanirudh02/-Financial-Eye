@@ -124,7 +124,10 @@ export const apiUpload = <T>(path: string, form: FormData) => request<T>('POST',
 export async function apiDownload(path: string, query?: Query): Promise<void> {
   const response = await send('GET', withQuery(path, query))
   const disposition = response.headers.get('Content-Disposition') ?? ''
-  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'download'
+  // filename* carries the exact name (any script); filename="" is the plain-ASCII fallback
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+  const plain = /filename="([^"]+)"/.exec(disposition)?.[1]
+  const name = (encoded ? decodeURIComponent(encoded) : plain) ?? 'download'
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url

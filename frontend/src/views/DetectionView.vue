@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { ApiError, type Page } from '../api/client'
 import { getRun, listRuns, SIGNAL_NAMES, startRun, type DetectionRun } from '../api/detection'
 import PagerBar from '../components/PagerBar.vue'
@@ -150,9 +151,9 @@ const sortedSignals = computed(() =>
             </dd>
           </div>
         </dl>
-        <p class="mt-3 text-xs text-slate-500">
-          The review queue for these flags comes in Phase 4.
-        </p>
+        <RouterLink to="/investigation" class="mt-3 inline-block text-sm underline">
+          Open the investigation queue
+        </RouterLink>
       </div>
       <div class="rounded-lg border border-slate-200 bg-white p-4">
         <h3 class="font-medium">Reasons found</h3>

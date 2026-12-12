@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     Computed,
+    ForeignKey,
     Index,
     Numeric,
     UniqueConstraint,
@@ -66,6 +67,8 @@ class Invoice(Record):
     amount_paid: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     status: Mapped[str] = mapped_column(default="unpaid")
     import_batch_id: Mapped[int | None] = mapped_column(BigInteger)
+    # who typed it in; null for imported rows (the import batch records the uploader)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
     # joins name only the id column: company_id is always set explicitly, never copied by the ORM
     party: Mapped[Party] = relationship(primaryjoin="Party.id == foreign(Invoice.party_id)")
@@ -120,6 +123,7 @@ class Payment(Record):
     method: Mapped[str]
     external_reference: Mapped[str | None]
     import_batch_id: Mapped[int | None] = mapped_column(BigInteger)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
 
     party: Mapped[Party] = relationship(primaryjoin="Party.id == foreign(Payment.party_id)")
     allocations: Mapped[list["PaymentAllocation"]] = relationship(

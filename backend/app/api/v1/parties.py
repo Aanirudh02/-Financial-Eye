@@ -5,9 +5,11 @@ from sqlalchemy import or_, select
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, Today
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
-from app.models import Party
+from app.models import Alert, Party
+from app.schemas.alerts import AlertSummary
 from app.schemas.dashboard import PartySummary
 from app.schemas.party import PartyCreate, PartyOut, PartyType, PartyUpdate
+from app.services import alerts as alert_service
 from app.services.dashboard import party_summary
 from app.services.normalize import normalize_name
 from app.services.parties import DuplicateCodeError, create_party, get_party, update_party
@@ -85,3 +87,22 @@ def update(party_id: int, body: PartyUpdate, db: DbSession, ctx: CompanyWriter) 
 def summary(party_id: int, db: DbSession, ctx: CompanyScope, today: Today) -> PartySummary:
     """Totals, balances and open flags for one customer or supplier."""
     return party_summary(db, get_or_404(db, ctx.company_id, party_id), today)
+
+
+@router.get("/{party_id}/alerts")
+def party_alerts(
+    party_id: int, db: DbSession, ctx: CompanyScope, paging: Paging
+) -> Page[AlertSummary]:
+    """The party's investigation history: every alert on its invoices and payments, newest
+    first, with status and outcome (including alerts a later run no longer flags)."""
+    get_or_404(db, ctx.company_id, party_id)
+    statement = alert_service.filtered(
+        ctx.company_id, alert_service.AlertFilters(party_id=party_id, include_inactive=True)
+    ).order_by(Alert.id.desc())
+    rows, total = paginate(db, statement, paging)
+    return Page(
+        items=alert_service.summaries(db, ctx.company_id, rows),
+        total=total,
+        page=paging.page,
+        page_size=paging.page_size,
+    )
