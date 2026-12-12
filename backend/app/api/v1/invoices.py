@@ -163,7 +163,7 @@ def list_invoices(
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create(body: InvoiceCreate, db: DbSession, ctx: CompanyWriter, today: Today) -> InvoiceSaved:
     try:
-        invoice = create_invoice(db, ctx.company_id, body)
+        invoice = create_invoice(db, ctx.company_id, body, ctx.user)
     except InvoiceError as error:
         raise _http_error(error) from error
     warnings = duplicate_warnings(db, invoice)
@@ -182,7 +182,7 @@ def replace(
 ) -> InvoiceSaved:
     invoice = get_or_404(db, ctx.company_id, invoice_id, lock=True)
     try:
-        replace_invoice(db, invoice, body)
+        replace_invoice(db, invoice, body, ctx.user)
     except (InvoiceError, InvoiceConflict) as error:
         raise _http_error(error) from error
     warnings = duplicate_warnings(db, invoice)
@@ -194,7 +194,7 @@ def replace(
 def cancel(invoice_id: int, db: DbSession, ctx: CompanyWriter, today: Today) -> InvoiceOut:
     invoice = get_or_404(db, ctx.company_id, invoice_id, lock=True)
     try:
-        cancel_invoice(invoice)
+        cancel_invoice(db, invoice, ctx.user)
     except InvoiceConflict as error:
         raise _http_error(error) from error
     db.commit()

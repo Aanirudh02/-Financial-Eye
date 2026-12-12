@@ -7,6 +7,7 @@ from app.ml.params import DetectionParams
 from app.ml.runner import RunInProgress, execute_run, start_run
 from app.models import DetectionRun
 from app.schemas.detection import DetectionRunOut, DetectionSummary
+from app.services import audit
 
 router = APIRouter(prefix="/detection", tags=["detection"])
 
@@ -38,6 +39,7 @@ def start(
         run = start_run(db, ctx.company_id, params)
     except RunInProgress as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    audit.record(db, ctx.company_id, ctx.user, "detection.started", audit.DETECTION_RUN, run.id)
     db.commit()
     background.add_task(execute_run, sessions, ctx.company_id, run.id, params)
     return run_out(run)

@@ -23,6 +23,7 @@ from app.ml.params import DetectionParams
 from app.ml.rules import run_rules
 from app.ml.scoring import Scored, score_all
 from app.models import Alert, AlertSignal, DetectionRun
+from app.services import audit
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +80,11 @@ def execute_run(
             run.records_scored = summary["records_scored"]
             run.alerts_raised = summary["alerts_raised"]
             run.params = {**params.as_dict(), "summary": summary}
+            audit.record(
+                db, company_id, None, "detection.finished", audit.DETECTION_RUN, run_id,
+                records_scored=summary["records_scored"], alerts_raised=summary["alerts_raised"],
+                by_level=summary["by_level"],
+            )  # fmt: skip
             db.commit()
     except Exception as error:  # recorded, so the page can say what went wrong
         log.exception("detection run %s failed", run_id)
@@ -90,6 +96,10 @@ def execute_run(
                 run.status = "failed"
                 run.finished_at = func.clock_timestamp()
                 run.error = f"{type(error).__name__}: {error}"[:500]
+                audit.record(
+                    db, company_id, None, "detection.failed", audit.DETECTION_RUN, run_id,
+                    error=run.error,
+                )  # fmt: skip
                 db.commit()
 
 

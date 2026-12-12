@@ -5,8 +5,9 @@ from datetime import timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Invoice, Payment
+from app.models import Invoice, Payment, User
 from app.schemas.finance import DuplicateWarning, PaymentCreate
+from app.services import audit
 from app.services.ledger import allocate, balance
 from app.services.normalize import normalize_reference
 from app.services.parties import get_party
@@ -21,7 +22,9 @@ class PaymentError(Exception):
     """The request cannot be applied; the message says why (HTTP 422)."""
 
 
-def create_payment(db: Session, company_id: int, data: PaymentCreate) -> Payment:
+def create_payment(
+    db: Session, company_id: int, data: PaymentCreate, user: User | None = None
+) -> Payment:
     party = get_party(db, company_id, data.party_id)
     if party is None:
         raise PaymentError(f"party {data.party_id} does not exist")
@@ -70,12 +73,19 @@ def create_payment(db: Session, company_id: int, data: PaymentCreate) -> Payment
         amount=data.amount,
         method=data.method,
         external_reference=data.external_reference,
+        created_by=user.id if user else None,
     )
     for allocation in data.allocations:
         allocate(payment, invoices[allocation.invoice_id], allocation.amount)
     db.add(payment)
     db.flush()
     db.refresh(payment)  # ref_code and allocated_amount come from the database
+    audit.record(
+        db, company_id, user, "payment.created", audit.PAYMENT, payment.id,
+        ref_code=payment.ref_code, direction=payment.direction, party_id=payment.party_id,
+        amount=payment.amount,
+        allocations=[[invoices[a.invoice_id].ref_code, a.amount] for a in data.allocations],
+    )  # fmt: skip
     return payment
 
 

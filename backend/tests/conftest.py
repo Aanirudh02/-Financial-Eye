@@ -14,12 +14,19 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app.core.ratelimit import login_limiter  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.db.session import engine, get_db, scope_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Company  # noqa: E402
 from app.services.companies import add_member, create_company  # noqa: E402
 from app.services.users import create_user  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_login_limiter() -> None:
+    """Failed sign-ins are counted in memory; one test's failures must not lock out another."""
+    login_limiter.reset()
 
 
 @pytest.fixture

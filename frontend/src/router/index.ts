@@ -4,8 +4,10 @@ import { useAuthStore } from '../stores/auth'
 import BankView from '../views/BankView.vue'
 import CompaniesView from '../views/CompaniesView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import AlertDetailView from '../views/AlertDetailView.vue'
 import DetectionView from '../views/DetectionView.vue'
 import ImportView from '../views/ImportView.vue'
+import InvestigationView from '../views/InvestigationView.vue'
 import InvoiceDetailView from '../views/InvoiceDetailView.vue'
 import InvoiceFormView from '../views/InvoiceFormView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
@@ -56,6 +58,8 @@ export const router = createRouter({
     { path: '/payments/:id(\\d+)', name: 'payment', component: PaymentDetailView },
     { path: '/bank', name: 'bank', component: BankView },
     { path: '/detection', name: 'detection', component: DetectionView },
+    { path: '/investigation', name: 'investigation', component: InvestigationView },
+    { path: '/investigation/:id(\\d+)', name: 'alert', component: AlertDetailView },
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },

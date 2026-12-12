@@ -134,7 +134,7 @@ def list_payments(
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create(body: PaymentCreate, db: DbSession, ctx: CompanyWriter) -> PaymentSaved:
     try:
-        payment = create_payment(db, ctx.company_id, body)
+        payment = create_payment(db, ctx.company_id, body, ctx.user)
     except PaymentError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     warnings = duplicate_warnings(db, payment)

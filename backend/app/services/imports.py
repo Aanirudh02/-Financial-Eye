@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.importers.entities import ENTITIES
 from app.importers.table import FileError, RowError, read_table
 from app.models import ImportBatch, User
+from app.services import audit
 
 MAX_STORED_ERRORS = 1000
 
@@ -86,4 +87,9 @@ def run_import(
     for unit in to_save:
         unit.save(db, batch.id)
     db.flush()
+    audit.record(
+        db, company_id, user, "import.finished", audit.IMPORT, batch.id,
+        entity=entity, file_name=batch.file_name, status=status,
+        rows_imported=rows_imported, rows_failed=batch.rows_failed,
+    )  # fmt: skip
     return batch

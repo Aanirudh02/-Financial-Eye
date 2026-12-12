@@ -44,19 +44,22 @@
 - `invoices.amount_paid` has no upper bound (only `>= 0`). The importer never allocates more than an invoice's balance, so overpayment shows as unallocated payments; the relaxed check is kept as a safety margin.
 - Import is all-or-nothing by default: a file with any invalid row imports nothing. `skip_invalid` saves only the valid rows (status `completed_with_errors`). Reason: duplicate invoices must be accepted, so re-uploading a corrected file after a partial import would duplicate rows.
 - Multi-company as built (Phase 4, migration `0003`): two database logins. `DATABASE_URL` is `financial_eye_app`, which does not own the tables, so row-level security applies to it; `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `scripts.setup_app_role`. The API warns at startup if its login can bypass row-level security. Requests without `X-Company-Id` get 400; a company the user is not a member of gets 404. `X-Company-Id` must stay in CORS `allow_headers`. Existing data went to company DEMO ("Demo Company"). Detection and bank auto-match locks are per company (advisory lock on the company id). Generated companies: `generate_data --companies 3` writes NORTH (large), RIVER (medium) and LAMP (tiny), one folder each, loaded with `scripts.load_generated`.
+- Investigation centre as built (Phase 5, migration `0004`): statuses `open`, `in_review`, `resolved` (needs an outcome: duplicate_entry, pricing_error, suspected_fraud, other_issue) and `false_alarm` (needs a reason, stored as a note); a closed case can only be reopened into review, which clears the outcome. Migrated `confirmed` became `resolved` with outcome `other_issue`, `dismissed` became `false_alarm`. Assigning an open case without naming a status moves it to `in_review`; only admins and analysts can be assignees or change cases; a closed case cannot be reassigned. The queue hides alerts a later run no longer flags unless they are `in_review` (`include_inactive` shows all); the date filter is the flagged record's date. Attachments: PDF, PNG, JPEG, CSV, 5 MB each, 100 MB per company, content checked against the extension, stored in the database (`BYTEA`, not loaded in lists), stored type set by the server, served only as `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and CSP `sandbox`. `audit_events` is append-only (the app role has INSERT and SELECT only, RLS policies for read and insert only); events: alert changes, invoice created/updated (with a field diff)/cancelled, payment created, import finished, detection started/finished/failed (system events have no user). `created_by` on invoices and payments is null for imported rows. Login rate limit: in memory (`app/core/ratelimit.py`), 5 failures per (client address, email) or 30 per address in 15 minutes, then 429 with `Retry-After`.
 
 ## Where things are
 
 - Plan: [docs/ENHANCEMENT_PLAN.md](docs/ENHANCEMENT_PLAN.md) (current, Phases 4–11), [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md), [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (MVP)
 - How to run: [README.md](README.md)
 
-## Checkpoint (12 December 2026)
+## Checkpoint (12 December 2026, Phase 5 built, awaiting the user's review)
 
-- Phase 4 is squashed into one commit, merged into `main` and pushed (user approved 12 December 2026). No work in progress.
-- State: 196 backend tests pass, lint clean, frontend builds.
-- Next step: Phase 5 (investigation centre, plus the login rate limit), only when the user says so. Start it on a new branch `feature/phase-5` from `main`.
-- Development database backup from before migration `0003`: `C:\Users\aanir\AppData\Local\Temp\claude\s\147798908149\scratchpad\financial_eye_before_0003.dump` (temporary folder, may be cleared).
-- Edit scripts: write files with the Edit tool or Python with explicit `utf-8`; Python heredocs with Windows paths fail on backslashes (this is what stalled the earlier session).
+- Branch `feature/phase-5` (from `main`, which has one new local commit `docs: next-chat prompt rule and model guide`, not pushed). Phase 5 is one commit on the branch; nothing merged or pushed. Do not merge until the user has reviewed the app.
+- Done: migration `0004_investigation` (applied to the development database), alert queue, case, notes, attachments, audit trail and party history endpoints, login rate limit, frontend (Investigation queue, case page, party "Investigation history", `PaginationBar`), tests.
+- State: 227 backend tests pass, ruff check clean, frontend builds. Not clicked through in a browser by Claude (no browser tool in that session): the user's review is the first real UI check.
+- Running: API on port 8001 (started by this session without reload; log in the scratchpad), Vite on 5180 (not started by this session).
+- Next step: the user reviews at http://localhost:5180 (admin@example.com, company DEMO). Then, with approval, squash the branch to one commit, merge into `main`, push. After that Phase 6 (AI), Opus 5.5 high.
+- Development database backup from before migration `0004`: `C:\Users\aanir\AppData\Local\Temp\claude\s\918740425796\scratchpad\financial_eye_before_0004.dump` (temporary folder, may be cleared).
+- Edit scripts: write files with the Edit tool or Python with explicit `utf-8`; Python heredocs fail with Windows paths (`\U`) and turn `\n` inside strings into real newlines, so use the Edit tool for such text.
 
 ## Where we left off (12 December 2026, Phase 4 merged)
 
@@ -66,7 +69,7 @@
 - The local database has four detection runs (runs 1 to 3 show about 0.1 s because they ran before the timing fix) and 307 active alerts.
 - The user approved an enhancement roadmap (multi-company, forecasting, risk profiles, advanced transaction analysis, advanced ML, investigation centre, AI). The plan is in `docs/ENHANCEMENT_PLAN.md`. New order: 4 multi-company, 5 investigation centre, 6 AI, 7 UI design, 8 risk profiles and new rules, 9 advanced ML, 10 forecasting, 11 reports, hardening and deployment.
 - Phase 4 (multi-company foundation) is merged into `main` and pushed (12 December 2026). The development database is migrated to `0003`: all existing data is in company DEMO with totals unchanged, and `admin@example.com` is superuser and DEMO admin. Evaluation on three generated companies: NORTH 165/166, RIVER 60/60, LAMP 6/7 planted records caught.
-- Next: Phase 5 (investigation centre) only when the user says so.
+- Phase 5 (investigation centre) is built on `feature/phase-5` and awaits review (see the Checkpoint).
 - Gemini key: in `.env` as `LLM_API_KEY` (never committed); checked working on 11 December 2026. `gemini-flash-latest` currently resolves to `gemini-3.8-flash` and took about 55 s to answer "reply OK", so Phase 6 needs a longer timeout than 30 s or a faster model (`gemini-flash-lite-latest` is available). The 2.5 models are closed to new users.
 - Parked (11 December 2026): a draft alert service and AI layer written for the old plan is on branch `wip/alerts-ai-draft` (one commit, untested, not for merging). Reuse in Phases 5 and 6: the Gemini client (`app/ai/llm.py`), the citation check and the template explanations. Branch `phase-4-investigation` holds nothing beyond `main` and can be deleted.
 - UI plan: until Phase 7, fix only real problems and keep new screens in the current simple style. Phase 7 is the full design pass (after investigation and AI, as agreed), so Phases 8–10 are built in the final style.

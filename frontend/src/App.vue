@@ -11,6 +11,7 @@ const links = computed(() => [
   { to: '/invoices', label: 'Invoices', exact: false },
   { to: '/payments', label: 'Payments', exact: false },
   { to: '/bank', label: 'Bank', exact: false },
+  { to: '/investigation', label: 'Investigation', exact: false },
   { to: '/detection', label: 'Detection', exact: false },
   { to: '/parties', label: 'Customers and suppliers', exact: false },
   { to: '/import', label: 'Import', exact: false },

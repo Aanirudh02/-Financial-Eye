@@ -124,6 +124,47 @@ def test_existing_data_moves_to_demo_company(engine: Engine):
     migrate(engine, "upgrade", "head")
 
 
+def test_alert_statuses_move_to_the_new_workflow_and_back(engine: Engine):
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    migrate(engine, "upgrade", "0003")
+    with engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO companies (id, code, name, is_active) OVERRIDING SYSTEM VALUE
+                VALUES (1, 'C', 'C', true);
+            INSERT INTO detection_runs (id, company_id, status, params, records_scored,
+                alerts_raised) OVERRIDING SYSTEM VALUE VALUES (1, 1, 'done', '{}', 0, 0);
+            INSERT INTO alerts (id, company_id, entity_type, entity_id, risk_score, risk_level,
+                status, last_run_id, is_active) OVERRIDING SYSTEM VALUE VALUES
+                (1, 1, 'invoice', 1, 80, 'high', 'confirmed', 1, true),
+                (2, 1, 'invoice', 2, 80, 'high', 'dismissed', 1, true),
+                (3, 1, 'invoice', 3, 80, 'high', 'in_review', 1, true),
+                (4, 1, 'invoice', 4, 80, 'high', 'open', 1, true);
+        """))  # fmt: skip
+    migrate(engine, "upgrade", "0004")
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT id, status, outcome, closed_at IS NOT NULL FROM alerts ORDER BY id"
+        )).all()  # fmt: skip
+        assert rows == [
+            (1, "resolved", "other_issue", True),
+            (2, "false_alarm", None, True),
+            (3, "in_review", None, False),
+            (4, "open", None, False),
+        ]
+        append_only = connection.scalar(text(
+            "SELECT NOT has_table_privilege('financial_eye_app', 'audit_events', 'UPDATE') "
+            "AND NOT has_table_privilege('financial_eye_app', 'audit_events', 'DELETE') "
+            "AND has_table_privilege('financial_eye_app', 'audit_events', 'INSERT')"
+        ))  # fmt: skip
+        assert append_only
+    migrate(engine, "downgrade", "0003")
+    with engine.connect() as connection:
+        statuses = connection.scalars(text("SELECT status FROM alerts ORDER BY id")).all()
+        assert statuses == ["confirmed", "dismissed", "in_review", "open"]
+    migrate(engine, "upgrade", "head")
+
+
 def test_schema_matches_the_models(engine: Engine):
     migrate(engine, "upgrade", "head")
     with engine.connect() as connection:
