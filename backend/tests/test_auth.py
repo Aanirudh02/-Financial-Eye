@@ -6,17 +6,18 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.api.deps import CurrentUser, Writer
+from app.api.deps import CompanyScope, CompanyWriter
 from app.core.security import ALGORITHM, signing_key
 from app.db.session import get_db
-from app.models import User
+from app.models import Company, User
+from app.services.companies import add_member
 from app.services.users import create_user
 
 PASSWORD = "correct horse battery"
 
 
-def add_user(db: Session, email: str = "Analyst@Example.com", role: str = "analyst") -> User:
-    return create_user(db, email, PASSWORD, role)
+def add_user(db: Session, email: str = "Analyst@Example.com") -> User:
+    return create_user(db, email, PASSWORD)
 
 
 def login(client: TestClient, email: str, password: str = PASSWORD):
@@ -27,8 +28,11 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_login_returns_a_token_that_identifies_the_user(client: TestClient, db: Session):
+def test_login_returns_a_token_that_identifies_the_user(
+    client: TestClient, db: Session, company: Company
+):
     user = add_user(db)
+    add_member(db, company, user, "analyst")
 
     response = login(client, "  analyst@EXAMPLE.com ")
     assert response.status_code == 200
@@ -38,7 +42,14 @@ def test_login_returns_a_token_that_identifies_the_user(client: TestClient, db: 
 
     me = client.get("/api/v1/auth/me", headers=bearer(body["access_token"]))
     assert me.status_code == 200
-    assert me.json() == {"id": user.id, "email": "analyst@example.com", "role": "analyst"}
+    assert me.json() == {
+        "id": user.id,
+        "email": "analyst@example.com",
+        "is_superuser": False,
+        "companies": [
+            {"id": company.id, "code": company.code, "name": company.name, "role": "analyst"}
+        ],
+    }
 
 
 def test_password_is_stored_hashed(db: Session):
@@ -112,12 +123,12 @@ def writer_client(db: Session) -> TestClient:
     router = APIRouter()
 
     @router.get("/read")
-    def read(user: CurrentUser) -> dict[str, str]:
-        return {"role": user.role}
+    def read(ctx: CompanyScope) -> dict[str, str]:
+        return {"role": ctx.role}
 
     @router.post("/write")
-    def write(user: Writer) -> dict[str, str]:
-        return {"role": user.role}
+    def write(ctx: CompanyWriter) -> dict[str, str]:
+        return {"role": ctx.role}
 
     test_app = FastAPI()
     test_app.include_router(router)
@@ -129,19 +140,30 @@ def writer_client(db: Session) -> TestClient:
     ("role", "write_status"), [("admin", 200), ("analyst", 200), ("viewer", 403)]
 )
 def test_viewers_can_read_but_not_write(
-    client: TestClient, writer_client: TestClient, db: Session, role: str, write_status: int
+    client: TestClient,
+    writer_client: TestClient,
+    db: Session,
+    company: Company,
+    role: str,
+    write_status: int,
 ):
-    user = add_user(db, f"{role}@example.com", role)
+    user = add_user(db, f"{role}@example.com")
+    add_member(db, company, user, role)
     headers = bearer(login(client, user.email).json()["access_token"])
+    headers["X-Company-Id"] = str(company.id)
 
     assert writer_client.get("/read", headers=headers).status_code == 200
     assert writer_client.post("/write", headers=headers).status_code == write_status
 
 
-@pytest.mark.parametrize(("password", "role"), [("short", "analyst"), (PASSWORD, "superuser")])
-def test_create_user_rejects_weak_password_and_unknown_role(db: Session, password: str, role: str):
+def test_create_user_rejects_a_weak_password(db: Session):
     with pytest.raises(ValueError):
-        create_user(db, "new@example.com", password, role)
+        create_user(db, "new@example.com", "short")
+
+
+def test_membership_rejects_an_unknown_role(db: Session, company: Company):
+    with pytest.raises(ValueError):
+        add_member(db, company, add_user(db), "superuser")
 
 
 def test_short_or_missing_secret_stops_the_app(monkeypatch: pytest.MonkeyPatch):

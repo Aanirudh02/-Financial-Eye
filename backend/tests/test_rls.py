@@ -1,0 +1,84 @@
+"""Row-level security: the database itself keeps companies apart, even if a query forgets to.
+
+These queries deliberately have no company filter. Tests connect as the app role, like the API.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db.roles import bypasses_isolation
+from app.db.session import scope_session
+from app.models import Invoice, Party
+from tests.conftest import new_company
+
+
+def party(company_id: int, code: str) -> Party:
+    return Party(company_id=company_id, party_type="customer", code=code, name=code,
+                 name_normalized=code.lower())  # fmt: skip
+
+
+@pytest.fixture
+def companies(db: Session):
+    a, b = new_company(db, "A"), new_company(db, "B")
+    scope_session(db, [a.id, b.id])
+    db.add_all([party(a.id, "C1"), party(a.id, "C2"), party(b.id, "C1")])
+    db.flush()
+    return a, b
+
+
+def test_tests_run_as_a_role_that_cannot_bypass_isolation(db: Session):
+    assert not bypasses_isolation(db.connection())
+
+
+def test_unfiltered_queries_see_only_the_scoped_company(db: Session, companies):
+    a, b = companies
+    count = select(func.count()).select_from(Party)
+    scope_session(db, [a.id])
+    assert db.scalar(count) == 2
+    assert set(db.scalars(select(Party.company_id))) == {a.id}
+    scope_session(db, [b.id])
+    assert db.scalar(count) == 1
+    scope_session(db, [a.id, b.id])  # the consolidated view's scope
+    assert db.scalar(count) == 3
+    scope_session(db, [])
+    assert db.scalar(count) == 0  # no company chosen: nothing at all
+
+
+def test_the_scope_survives_a_commit(db: Session, companies):
+    a, _ = companies
+    scope_session(db, [a.id])
+    db.commit()  # a new transaction begins; the scope is applied again
+    assert db.scalar(select(func.count()).select_from(Party)) == 2
+    assert db.scalar(text("SELECT current_setting('app.company_ids')")) == f"{{{a.id}}}"
+
+
+def test_rows_of_another_company_cannot_be_written(db: Session, companies):
+    a, b = companies
+    scope_session(db, [a.id])
+    with pytest.raises(DBAPIError, match="row-level security"), db.begin_nested():
+        db.add(party(b.id, "SNEAKY"))
+        db.flush()
+    # an UPDATE cannot reach B's rows either: they are invisible
+    updated = db.execute(text("UPDATE parties SET name = 'x' WHERE code = 'C1'")).rowcount
+    assert updated == 1
+
+
+def test_links_cannot_cross_companies(db: Session, companies):
+    """Composite foreign keys: an invoice of A cannot point to a party of B."""
+    a, b = companies
+    scope_session(db, [a.id, b.id])
+    b_party = db.scalar(select(Party).where(Party.company_id == b.id))
+    invoice = Invoice(
+        company_id=a.id, invoice_type="sales", party_id=b_party.id, invoice_number="X",
+        invoice_number_normalized="x", invoice_date=date(2026, 1, 1),
+        due_date=date(2026, 1, 31), subtotal=Decimal(1), discount_amount=Decimal(0),
+        tax_amount=Decimal(0), total=Decimal(1),
+    )  # fmt: skip
+    with pytest.raises(IntegrityError, match="fk_invoices_company_id_parties"), db.begin_nested():
+        db.add(invoice)
+        db.flush()

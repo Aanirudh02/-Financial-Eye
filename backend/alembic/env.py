@@ -1,4 +1,3 @@
-import os
 from logging.config import fileConfig
 
 from sqlalchemy import create_engine, pool
@@ -11,11 +10,16 @@ from app.db.base import Base
 if context.config.config_file_name:
     fileConfig(context.config.config_file_name)
 
-# Hosted setups migrate over a direct connection; locally this falls back to DATABASE_URL.
-url = os.getenv("MIGRATION_DATABASE_URL") or get_settings().database_url
+# Migrations run as the table owner, never as the API's role.
+url = get_settings().migration_database_url
 
 if context.is_offline_mode():
     context.configure(url=url, target_metadata=Base.metadata, literal_binds=True)
+    with context.begin_transaction():
+        context.run_migrations()
+elif (given := context.config.attributes.get("connection")) is not None:
+    # a test passes its own connection (tests/test_migrations.py)
+    context.configure(connection=given, target_metadata=Base.metadata)
     with context.begin_transaction():
         context.run_migrations()
 else:

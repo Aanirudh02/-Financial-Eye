@@ -1,7 +1,7 @@
 """Score the latest detection results against the generator's answer key.
 
-Run from backend/ after importing a generated dataset and running detection:
-    .venv\\Scripts\\python -m scripts.evaluate_detection [--answer-key PATH]
+Run from backend/ after importing a generated dataset into a company and running detection:
+    .venv\\Scripts\\python -m scripts.evaluate_detection --company DEMO [--answer-key PATH]
 
 This is the only code that reads the answer key. The numbers show the pipeline finds the patterns
 the generator plants; they do not measure real-world fraud accuracy
@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertSignal, Invoice, Party, Payment
+from app.models import Alert, AlertSignal, Company, Invoice, Party, Payment
 from app.services.normalize import normalize_invoice_number, normalize_reference
 
 DEFAULT_KEY = Path(__file__).resolve().parents[2] / "data" / "generated" / "evaluation"
@@ -59,24 +59,31 @@ class Report:
         return out
 
 
-def _label_index(db: Session) -> dict[tuple, list[tuple[str, int]]]:
+def _label_index(db: Session, company_id: int) -> dict[tuple, list[tuple[str, int]]]:
     """(entity, kind, party, normalised number or reference, date, amount) -> records."""
     index: dict[tuple, list[tuple[str, int]]] = defaultdict(list)
     for invoice, code in db.execute(
-        select(Invoice, Party.code).join(Party).where(Invoice.status != "cancelled")
+        select(Invoice, Party.code)
+        .join(Party, Party.id == Invoice.party_id)
+        .where(Invoice.company_id == company_id, Invoice.status != "cancelled")
     ):
         key = ("invoice", invoice.invoice_type, code, invoice.invoice_number_normalized,
                str(invoice.invoice_date), invoice.total)  # fmt: skip
         index[key].append(("invoice", invoice.id))
-    for payment, code in db.execute(select(Payment, Party.code).join(Party)):
+    for payment, code in db.execute(
+        select(Payment, Party.code)
+        .join(Party, Party.id == Payment.party_id)
+        .where(Payment.company_id == company_id)
+    ):
         key = ("payment", payment.direction, code, normalize_reference(payment.external_reference),
                str(payment.payment_date), payment.amount)  # fmt: skip
         index[key].append(("payment", payment.id))
     return index
 
 
-def evaluate(db: Session, answer_rows: list[dict]) -> Report:
-    index = _label_index(db)
+def evaluate(db: Session, company_id: int, answer_rows: list[dict]) -> Report:
+    """Compare one company's active alerts with the answer key generated for that company."""
+    index = _label_index(db, company_id)
     planted: dict[tuple[str, int], str] = {}
     by_type: dict[str, list[tuple[str, int] | None]] = defaultdict(list)
     unmatched = 0
@@ -98,7 +105,11 @@ def evaluate(db: Session, answer_rows: list[dict]) -> Report:
         by_type[row["anomaly_type"]].append(found[0])
 
     alerts = list(
-        db.scalars(select(Alert).where(Alert.is_active).order_by(Alert.risk_score.desc(), Alert.id))
+        db.scalars(
+            select(Alert)
+            .where(Alert.company_id == company_id, Alert.is_active)
+            .order_by(Alert.risk_score.desc(), Alert.id)
+        )
     )
     alerted = {(a.entity_type, a.entity_id) for a in alerts}
     recall = {
@@ -139,13 +150,20 @@ def read_answer_key(path: Path) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--company", default="DEMO", help="company code (default DEMO)")
     parser.add_argument("--answer-key", type=Path, default=DEFAULT_KEY / "answer_key.csv")
     args = parser.parse_args()
 
-    from app.db.session import SessionLocal
+    from app.db.session import SessionLocal, scope_session
+    from app.services.normalize import normalize_code
 
     with SessionLocal() as db:
-        report = evaluate(db, read_answer_key(args.answer_key))
+        company = db.scalar(select(Company).where(Company.code == normalize_code(args.company)))
+        if company is None:
+            raise SystemExit(f"No company with code {args.company}.")
+        scope_session(db, [company.id])
+        report = evaluate(db, company.id, read_answer_key(args.answer_key))
+    print(f"Company: {company.name} ({company.code})")
     print("\n".join(report.lines()))
     print("\nThese numbers test the pipeline on planted patterns, not real-world accuracy.")
 

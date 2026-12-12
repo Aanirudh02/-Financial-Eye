@@ -4,6 +4,13 @@
 
 - Keep all project notes and memory in this repository. Do not create `MEMORY.md` or other memory files on the C: drive. Record new decisions here.
 - This repository is public: no real financial records, keys or passwords.
+- **"stop" = save a restore point.** When the user's message is just "stop" (or "stop and save"):
+  1. Finish or undo the single edit in progress so no file is left half-written; start nothing new; stop background servers this session started.
+  2. Rewrite the "Checkpoint" section below: date and time, branch, what is done, the exact next step, uncommitted files, test and build status, anything running or temporary (backups, scratch files).
+  3. Commit everything on the current feature branch as `wip: checkpoint <phase> <short note>` (never on `main`, never pushed, no `.env`).
+  4. Reply with the checkpoint in a few lines and the restore phrase.
+- **"restore" = continue from the restore point.** Read the "Checkpoint" section, `git log -1` and `git status`, confirm the state matches, then carry on with the next step. A `wip: checkpoint` commit is folded into the phase's real commit later (`git reset --soft` on the feature branch, only with the user's approval).
+- If a session dies before it saved a checkpoint (for example stuck compacting), its transcript is in `C:\Users\aanir\.claude\projects\e--Finance-Eye\*.jsonl` (newest by date). Read it only, never edit it, to find the last step.
 
 ## Decisions
 
@@ -35,20 +42,32 @@
 - Generated data goes to `data/generated/` (gitignored); the answer key is in `data/generated/evaluation/` and is read only by evaluation. Purchases are calibrated to about 72% of sales.
 - `invoices.amount_paid` has no upper bound (only `>= 0`). The importer never allocates more than an invoice's balance, so overpayment shows as unallocated payments; the relaxed check is kept as a safety margin.
 - Import is all-or-nothing by default: a file with any invalid row imports nothing. `skip_invalid` saves only the valid rows (status `completed_with_errors`). Reason: duplicate invoices must be accepted, so re-uploading a corrected file after a partial import would duplicate rows.
+- Multi-company as built (Phase 4, migration `0003`): two database logins. `DATABASE_URL` is `financial_eye_app`, which does not own the tables, so row-level security applies to it; `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `scripts.setup_app_role`. The API warns at startup if its login can bypass row-level security. Requests without `X-Company-Id` get 400; a company the user is not a member of gets 404. `X-Company-Id` must stay in CORS `allow_headers`. Existing data went to company DEMO ("Demo Company"). Detection and bank auto-match locks are per company (advisory lock on the company id). Generated companies: `generate_data --companies 3` writes NORTH (large), RIVER (medium) and LAMP (tiny), one folder each, loaded with `scripts.load_generated`.
 
 ## Where things are
 
 - Plan: [docs/ENHANCEMENT_PLAN.md](docs/ENHANCEMENT_PLAN.md) (current, Phases 4–11), [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md), [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (MVP)
 - How to run: [README.md](README.md)
 
-## Where we left off (11 December 2026, enhancement plan approved)
+## Checkpoint (12 December 2026)
+
+- Phase 4 is squashed into one commit, merged into `main` and pushed (user approved 12 December 2026). No work in progress.
+- State: 196 backend tests pass, lint clean, frontend builds.
+- Next step: Phase 5 (investigation centre, plus the login rate limit), only when the user says so. Start it on a new branch `feature/phase-5` from `main`.
+- Development database backup from before migration `0003`: `C:\Users\aanir\AppData\Local\Temp\claude\s\147798908149\scratchpad\financial_eye_before_0003.dump` (temporary folder, may be cleared).
+- Edit scripts: write files with the Edit tool or Python with explicit `utf-8`; Python heredocs with Windows paths fail on backslashes (this is what stalled the earlier session).
+
+## Where we left off (12 December 2026, Phase 4 merged)
 
 - Phases 1 and 2 are merged into `main` and pushed to GitHub.
 - Phase 3 (detection) is merged into `main` and pushed: nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
 - On seed 42: 165 of 166 planted records caught (all duplicates), top-50 precision 92%, 94% of High alerts planted. Known false positives: seasonal electricity bills (PRICE_VARIATION) and normal invoices inside a planted burst.
 - The local database has four detection runs (runs 1 to 3 show about 0.1 s because they ran before the timing fix) and 307 active alerts.
-- The user approved an enhancement roadmap (multi-company, forecasting, risk profiles, advanced transaction analysis, advanced ML, investigation centre, AI). The plan is in `docs/ENHANCEMENT_PLAN.md`; nothing of it is built. New order: 4 multi-company, 5 investigation centre, 6 AI, 7 UI design, 8 risk profiles and new rules, 9 advanced ML, 10 forecasting, 11 reports, hardening and deployment.
-- Next: Phase 4 (multi-company foundation), only when the user says so. The user is getting a Gemini API key; it goes in `.env` as `LLM_API_KEY`, never committed.
+- The user approved an enhancement roadmap (multi-company, forecasting, risk profiles, advanced transaction analysis, advanced ML, investigation centre, AI). The plan is in `docs/ENHANCEMENT_PLAN.md`. New order: 4 multi-company, 5 investigation centre, 6 AI, 7 UI design, 8 risk profiles and new rules, 9 advanced ML, 10 forecasting, 11 reports, hardening and deployment.
+- Phase 4 (multi-company foundation) is merged into `main` and pushed (12 December 2026). The development database is migrated to `0003`: all existing data is in company DEMO with totals unchanged, and `admin@example.com` is superuser and DEMO admin. Evaluation on three generated companies: NORTH 165/166, RIVER 60/60, LAMP 6/7 planted records caught.
+- Next: Phase 5 (investigation centre) only when the user says so.
+- Gemini key: in `.env` as `LLM_API_KEY` (never committed); checked working on 11 December 2026. `gemini-flash-latest` currently resolves to `gemini-3.8-flash` and took about 55 s to answer "reply OK", so Phase 6 needs a longer timeout than 30 s or a faster model (`gemini-flash-lite-latest` is available). The 2.5 models are closed to new users.
+- Parked (11 December 2026): a draft alert service and AI layer written for the old plan is on branch `wip/alerts-ai-draft` (one commit, untested, not for merging). Reuse in Phases 5 and 6: the Gemini client (`app/ai/llm.py`), the citation check and the template explanations. Branch `phase-4-investigation` holds nothing beyond `main` and can be deleted.
 - UI plan: until Phase 7, fix only real problems and keep new screens in the current simple style. Phase 7 is the full design pass (after investigation and AI, as agreed), so Phases 8–10 are built in the final style.
 - UI wishes from the user for the design phase (Phase 7):
   - Pagination as `<` `>` buttons with a rows-per-page picker (10/25/50/100) and "1–10 of N".
@@ -65,4 +84,6 @@
 - Docker Desktop is installed per-user: `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe`.
 - Tests run against `financial_eye_test`, created and migrated automatically; they never touch the development database.
 - `uvicorn --reload` on this machine is unreliable: it has missed changes to `app/main.py` and once logged a reload without starting the new process, so old code kept running. Restart the server after backend changes, or run without `--reload`.
+- Port 8000 may be taken by another local project (a Laravel `php -S 127.0.0.1:8000` for `E:\My_Tracker`); do not stop it. Then run the API on 8001 and start the frontend with `VITE_API_BASE_URL=http://localhost:8001/api/v1`.
+- Docker Desktop does not start on its own after a reboot: start it, then `docker compose up -d`, before tests or the API.
 - Tests can get signed-in headers with the `headers_for(role)` fixture in `conftest.py`.

@@ -7,11 +7,20 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db.session import COMPANY_SCOPE
 from app.models import ImportBatch, Invoice, Party, Payment, User
+
+# every test here writes rows of the test company
+pytestmark = pytest.mark.usefixtures("company")
+
+
+def current_company(db: Session) -> int:
+    return db.info[COMPANY_SCOPE][0]
 
 
 def make_party(db: Session, party_type: str = "customer", code: str = "C001") -> Party:
-    party = Party(party_type=party_type, code=code, name="Acme Ltd", name_normalized="acme")
+    party = Party(company_id=current_company(db), party_type=party_type, code=code,
+                  name="Acme Ltd", name_normalized="acme")  # fmt: skip
     db.add(party)
     db.flush()
     return party
@@ -19,6 +28,7 @@ def make_party(db: Session, party_type: str = "customer", code: str = "C001") ->
 
 def make_invoice(db: Session, party: Party, **overrides) -> Invoice:
     values = dict(
+        company_id=party.company_id,
         invoice_type="sales",
         party_id=party.id,
         invoice_number="INV-1",
@@ -42,6 +52,7 @@ def test_reference_codes_come_from_the_database(db: Session):
     sales = make_invoice(db, party)
     purchase = make_invoice(db, party, invoice_type="purchase")
     payment = Payment(
+        company_id=party.company_id,
         direction="in",
         party_id=party.id,
         payment_date=date(2026, 1, 5),
@@ -87,12 +98,13 @@ def test_invalid_invoices_are_rejected(db: Session, overrides: dict):
 
 
 def test_same_file_cannot_be_loaded_twice_but_can_be_retried(db: Session):
-    user = User(email="analyst@example.com", password_hash="x", role="analyst")
+    user = User(email="analyst@example.com", password_hash="x")
     db.add(user)
     db.flush()
 
     def batch(rows_imported: int) -> ImportBatch:
         return ImportBatch(
+            company_id=current_company(db),
             file_name="invoices.csv",
             file_sha256="a" * 64,
             entity_type="invoices",

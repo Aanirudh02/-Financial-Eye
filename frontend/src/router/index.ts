@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthorizedHandler } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import BankView from '../views/BankView.vue'
+import CompaniesView from '../views/CompaniesView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import DetectionView from '../views/DetectionView.vue'
 import ImportView from '../views/ImportView.vue'
@@ -9,6 +10,7 @@ import InvoiceDetailView from '../views/InvoiceDetailView.vue'
 import InvoiceFormView from '../views/InvoiceFormView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
 import LoginView from '../views/LoginView.vue'
+import NoCompanyView from '../views/NoCompanyView.vue'
 import PartiesView from '../views/PartiesView.vue'
 import PartyDetailView from '../views/PartyDetailView.vue'
 import PaymentDetailView from '../views/PaymentDetailView.vue'
@@ -18,8 +20,10 @@ import PaymentsView from '../views/PaymentsView.vue'
 declare module 'vue-router' {
   interface RouteMeta {
     public?: boolean
-    /** Only analysts and admins may open the page (forms that change data). */
+    /** Only analysts and admins of the current company may open the page (forms). */
     writer?: boolean
+    /** The page works without a current company (company admin, the "no company" page). */
+    anyCompany?: boolean
   }
 }
 
@@ -55,6 +59,13 @@ export const router = createRouter({
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },
+    { path: '/companies', name: 'companies', component: CompaniesView, meta: { anyCompany: true } },
+    {
+      path: '/no-company',
+      name: 'no-company',
+      component: NoCompanyView,
+      meta: { anyCompany: true },
+    },
   ],
 })
 
@@ -63,6 +74,8 @@ router.beforeEach(async (to) => {
   const signedIn = await auth.restore()
   if (to.meta.public) return signedIn && to.name === 'login' ? { name: 'home' } : true
   if (!signedIn) return { name: 'login', query: { redirect: to.fullPath } }
+  if (!auth.company && !to.meta.anyCompany) return { name: 'no-company' }
+  if (to.name === 'companies' && !auth.canManageCompanies) return { name: 'home' }
   return to.meta.writer && !auth.canWrite ? { name: 'home' } : true
 })
 

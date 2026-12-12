@@ -2,9 +2,9 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Computed,
-    ForeignKey,
     Index,
     Numeric,
     UniqueConstraint,
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.db.base import Record
 from app.models.party import Party
-from app.models.types import MONEY, one_of
+from app.models.types import MONEY, company_key, one_of, same_company
 
 
 def reference_code(prefix_sql: str) -> Computed:
@@ -36,20 +36,25 @@ class Invoice(Record):
         # no upper bound: a duplicate payment can overpay an invoice and must be storable
         CheckConstraint("amount_paid >= 0", name="paid_not_negative"),
         CheckConstraint("tax_pct BETWEEN 0 AND 100", name="tax_pct_range"),
-        Index("ix_invoices_type_date", "invoice_type", "invoice_date"),
-        Index("ix_invoices_type_status_due", "invoice_type", "status", "due_date"),
-        Index("ix_invoices_party_date", "party_id", "invoice_date"),
-        Index("ix_invoices_party_total", "party_id", "total"),
+        UniqueConstraint("company_id", "id"),
+        same_company("party_id", "parties"),
+        same_company("import_batch_id", "import_batches"),
+        Index("ix_invoices_type_date", "company_id", "invoice_type", "invoice_date"),
+        Index("ix_invoices_type_status_due", "company_id", "invoice_type", "status", "due_date"),
+        Index("ix_invoices_party_date", "company_id", "party_id", "invoice_date"),
+        Index("ix_invoices_party_total", "company_id", "party_id", "total"),
+        Index("ix_invoices_number", "company_id", "invoice_number_normalized"),
     )
 
     ref_code: Mapped[str] = mapped_column(
         reference_code("(CASE invoice_type WHEN 'sales' THEN 'SI-' ELSE 'PI-' END)"), unique=True
     )
+    company_id: Mapped[int] = company_key()
     invoice_type: Mapped[str]
-    party_id: Mapped[int] = mapped_column(ForeignKey("parties.id"))
+    party_id: Mapped[int] = mapped_column(BigInteger)
     # deliberately not unique: a duplicate invoice must be storable to be investigated
     invoice_number: Mapped[str]
-    invoice_number_normalized: Mapped[str] = mapped_column(index=True)
+    invoice_number_normalized: Mapped[str]
     invoice_date: Mapped[date]
     due_date: Mapped[date]
     # kept so the edit form shows the rate that was entered, not one rebuilt from rounded tax
@@ -60,11 +65,14 @@ class Invoice(Record):
     total: Mapped[Decimal] = mapped_column(MONEY)
     amount_paid: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     status: Mapped[str] = mapped_column(default="unpaid")
-    import_batch_id: Mapped[int | None] = mapped_column(ForeignKey("import_batches.id"))
+    import_batch_id: Mapped[int | None] = mapped_column(BigInteger)
 
-    party: Mapped[Party] = relationship()
+    # joins name only the id column: company_id is always set explicitly, never copied by the ORM
+    party: Mapped[Party] = relationship(primaryjoin="Party.id == foreign(Invoice.party_id)")
     items: Mapped[list["InvoiceItem"]] = relationship(
-        cascade="all, delete-orphan", order_by="InvoiceItem.id"
+        primaryjoin="Invoice.id == foreign(InvoiceItem.invoice_id)",
+        cascade="all, delete-orphan",
+        order_by="InvoiceItem.id",
     )
 
 
@@ -74,13 +82,15 @@ class InvoiceItem(Record):
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("unit_price >= 0", name="unit_price_not_negative"),
         CheckConstraint("discount_pct BETWEEN 0 AND 100", name="discount_pct_range"),
+        same_company("invoice_id", "invoices", ondelete="CASCADE"),
+        Index("ix_invoice_items_invoice_id", "company_id", "invoice_id"),
+        Index("ix_invoice_items_item_key", "company_id", "item_key"),
     )
 
-    invoice_id: Mapped[int] = mapped_column(
-        ForeignKey("invoices.id", ondelete="CASCADE"), index=True
-    )
+    company_id: Mapped[int] = company_key()
+    invoice_id: Mapped[int] = mapped_column(BigInteger)
     description: Mapped[str]
-    item_key: Mapped[str] = mapped_column(index=True)
+    item_key: Mapped[str]
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     unit_price: Mapped[Decimal] = mapped_column(MONEY)
     discount_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal(0))
@@ -93,21 +103,29 @@ class Payment(Record):
         one_of("direction", "in", "out"),
         one_of("method", "bank", "upi", "cash", "cheque", "card"),
         CheckConstraint("amount > 0", name="amount_positive"),
-        Index("ix_payments_party_date", "party_id", "payment_date"),
-        Index("ix_payments_direction_date", "direction", "payment_date"),
+        UniqueConstraint("company_id", "id"),
+        same_company("party_id", "parties"),
+        same_company("import_batch_id", "import_batches"),
+        Index("ix_payments_party_date", "company_id", "party_id", "payment_date"),
+        Index("ix_payments_direction_date", "company_id", "direction", "payment_date"),
+        Index("ix_payments_external_reference", "company_id", "external_reference"),
     )
 
     ref_code: Mapped[str] = mapped_column(reference_code("'PM-'"), unique=True)
+    company_id: Mapped[int] = company_key()
     direction: Mapped[str]
-    party_id: Mapped[int] = mapped_column(ForeignKey("parties.id"))
+    party_id: Mapped[int] = mapped_column(BigInteger)
     payment_date: Mapped[date]
     amount: Mapped[Decimal] = mapped_column(MONEY)
     method: Mapped[str]
-    external_reference: Mapped[str | None] = mapped_column(index=True)
-    import_batch_id: Mapped[int | None] = mapped_column(ForeignKey("import_batches.id"))
+    external_reference: Mapped[str | None]
+    import_batch_id: Mapped[int | None] = mapped_column(BigInteger)
 
-    party: Mapped[Party] = relationship()
-    allocations: Mapped[list["PaymentAllocation"]] = relationship(cascade="all, delete-orphan")
+    party: Mapped[Party] = relationship(primaryjoin="Party.id == foreign(Payment.party_id)")
+    allocations: Mapped[list["PaymentAllocation"]] = relationship(
+        primaryjoin="Payment.id == foreign(PaymentAllocation.payment_id)",
+        cascade="all, delete-orphan",
+    )
 
 
 class PaymentAllocation(Record):
@@ -115,13 +133,19 @@ class PaymentAllocation(Record):
     __table_args__ = (
         UniqueConstraint("payment_id", "invoice_id"),
         CheckConstraint("amount > 0", name="amount_positive"),
+        same_company("payment_id", "payments", ondelete="CASCADE"),
+        same_company("invoice_id", "invoices"),
+        Index("ix_payment_allocations_invoice_id", "company_id", "invoice_id"),
     )
 
-    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"))
-    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), index=True)
+    company_id: Mapped[int] = company_key()
+    payment_id: Mapped[int] = mapped_column(BigInteger)
+    invoice_id: Mapped[int] = mapped_column(BigInteger)
     amount: Mapped[Decimal] = mapped_column(MONEY)
 
-    invoice: Mapped[Invoice] = relationship()
+    invoice: Mapped[Invoice] = relationship(
+        primaryjoin="Invoice.id == foreign(PaymentAllocation.invoice_id)"
+    )
 
 
 class BankTransaction(Record):
@@ -129,16 +153,21 @@ class BankTransaction(Record):
     __table_args__ = (
         one_of("direction", "in", "out"),
         CheckConstraint("amount > 0", name="amount_positive"),
+        same_company("matched_payment_id", "payments"),
+        same_company("import_batch_id", "import_batches"),
+        Index("ix_bank_transactions_txn_date", "company_id", "txn_date"),
+        Index("ix_bank_transactions_external_reference", "company_id", "external_reference"),
     )
 
     ref_code: Mapped[str] = mapped_column(reference_code("'BT-'"), unique=True)
-    txn_date: Mapped[date] = mapped_column(index=True)
+    company_id: Mapped[int] = company_key()
+    txn_date: Mapped[date]
     description: Mapped[str | None]
-    external_reference: Mapped[str | None] = mapped_column(index=True)
+    external_reference: Mapped[str | None]
     amount: Mapped[Decimal] = mapped_column(MONEY)
     direction: Mapped[str]
-    matched_payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id"), unique=True)
-    import_batch_id: Mapped[int | None] = mapped_column(ForeignKey("import_batches.id"))
+    matched_payment_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    import_batch_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 # How much of each payment is allocated to invoices; the rest is "unallocated".

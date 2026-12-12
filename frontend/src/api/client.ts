@@ -1,5 +1,6 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000/api/v1'
 const TOKEN_KEY = 'financial-eye.token'
+const COMPANY_KEY = 'financial-eye.company'
 
 export class ApiError extends Error {
   readonly status: number
@@ -15,6 +16,13 @@ export const tokenStore = {
   get: () => sessionStorage.getItem(TOKEN_KEY),
   set: (token: string) => sessionStorage.setItem(TOKEN_KEY, token),
   clear: () => sessionStorage.removeItem(TOKEN_KEY),
+}
+
+/** The company requests work in, sent as X-Company-Id. Kept per tab, like the token. */
+export const companyStore = {
+  get: () => sessionStorage.getItem(COMPANY_KEY),
+  set: (id: number) => sessionStorage.setItem(COMPANY_KEY, String(id)),
+  clear: () => sessionStorage.removeItem(COMPANY_KEY),
 }
 
 let onUnauthorized: () => void = () => {}
@@ -46,6 +54,8 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
+  const company = companyStore.get()
+  if (company) headers['X-Company-Id'] = company
   const isForm = body instanceof FormData
   // FormData sets its own multipart Content-Type with the boundary
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
@@ -105,6 +115,9 @@ export const apiGet = <T>(path: string, query?: Query) => request<T>('GET', with
 export const apiPost = <T>(path: string, body: unknown) => request<T>('POST', path, body)
 export const apiPatch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
 export const apiPut = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
+export const apiDelete = async (path: string) => {
+  await send('DELETE', path)
+}
 export const apiUpload = <T>(path: string, form: FormData) => request<T>('POST', path, form)
 
 /** Downloads a file that needs the sign-in token, under the server's file name. */

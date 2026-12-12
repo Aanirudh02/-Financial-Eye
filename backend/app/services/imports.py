@@ -21,7 +21,13 @@ class AlreadyImportedError(Exception):
 
 
 def run_import(
-    db: Session, user: User, entity: str, file_name: str, content: bytes, skip_invalid: bool
+    db: Session,
+    company_id: int,
+    user: User,
+    entity: str,
+    file_name: str,
+    content: bytes,
+    skip_invalid: bool,
 ) -> ImportBatch:
     """Validate the whole file, then save every valid record, or none if any row is invalid
     and `skip_invalid` is false. Always records an import batch, even when nothing is saved.
@@ -29,7 +35,11 @@ def run_import(
     """
     sha256 = hashlib.sha256(content).hexdigest()
     previous = db.scalar(
-        select(ImportBatch).where(ImportBatch.file_sha256 == sha256, ImportBatch.rows_imported > 0)
+        select(ImportBatch).where(
+            ImportBatch.company_id == company_id,
+            ImportBatch.file_sha256 == sha256,
+            ImportBatch.rows_imported > 0,
+        )
     )
     if previous:
         raise AlreadyImportedError(previous)
@@ -42,7 +52,7 @@ def run_import(
         errors = [RowError(None, None, str(error))]
     else:
         rows_total = len(rows)
-        prepared = prepare(db, rows)
+        prepared = prepare(db, company_id, rows)
         units, errors = prepared.units, prepared.errors
 
     to_save = units if not errors or skip_invalid else []
@@ -60,6 +70,7 @@ def run_import(
         stored.append({"row": None, "column": None, "message": f"{hidden} more errors not shown"})
 
     batch = ImportBatch(
+        company_id=company_id,
         file_name=PurePath(file_name).name[:255] or "upload",
         file_sha256=sha256,
         entity_type=entity,

@@ -2,8 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { ApiError } from '../api/client'
+import type { ConsolidatedSummary } from '../api/companies'
 import {
   getAgeing,
+  getConsolidatedAgeing,
+  getConsolidatedMonthly,
+  getConsolidatedSummary,
   getMonthly,
   getSummary,
   getTopParties,
@@ -15,6 +19,13 @@ import {
 } from '../api/finance'
 import TrendChart from '../components/TrendChart.vue'
 import { day, isoToday, money, month } from '../format'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
+/** "all": every company the user belongs to, added up (read-only, only with two or more). */
+const scope = ref<'company' | 'all'>('company')
+const consolidated = computed(() => scope.value === 'all')
+const perCompany = ref<ConsolidatedSummary['companies']>([])
 
 type Preset = 'last-12' | 'this-fy' | 'last-fy' | 'all' | 'custom'
 
@@ -73,6 +84,21 @@ async function load() {
   loading.value = true
   error.value = null
   try {
+    if (consolidated.value) {
+      const [s, m, a] = await Promise.all([
+        getConsolidatedSummary(range.value),
+        getConsolidatedMonthly(range.value),
+        getConsolidatedAgeing(),
+      ])
+      if (id !== requestId) return
+      summary.value = s.total
+      perCompany.value = s.companies
+      months.value = m.months
+      ageing.value = a
+      topCustomers.value = []
+      topSuppliers.value = []
+      return
+    }
     const [s, m, a, c, p] = await Promise.all([
       getSummary(range.value),
       getMonthly(range.value),
@@ -82,6 +108,7 @@ async function load() {
     ])
     if (id !== requestId) return
     summary.value = s
+    perCompany.value = []
     months.value = m.months
     ageing.value = a
     topCustomers.value = c
@@ -92,7 +119,13 @@ async function load() {
     if (id === requestId) loading.value = false
   }
 }
-watch(range, load, { immediate: true, deep: true })
+watch([range, scope], load, { immediate: true, deep: true })
+
+/** Opens one company's own dashboard, where figures link to their lists. */
+function openCompany(id: number) {
+  scope.value = 'company'
+  auth.chooseCompany(id) // the page is rebuilt for that company
+}
 
 /** Links from a figure to the list it summarises, with the same date range. */
 const rangeQuery = computed(() => ({
@@ -108,10 +141,15 @@ interface Tile {
   alert?: boolean
 }
 
+/** Lists belong to one company, so the added-up figures do not link anywhere. */
+function linked(tiles: Tile[]): Tile[] {
+  return consolidated.value ? tiles.map((tile) => ({ ...tile, to: undefined })) : tiles
+}
+
 const flowTiles = computed<Tile[]>(() => {
   const s = summary.value
   if (!s) return []
-  return [
+  return linked([
     {
       label: 'Sales',
       value: money(s.sales_total),
@@ -136,13 +174,13 @@ const flowTiles = computed<Tile[]>(() => {
       note: 'to suppliers',
       to: { name: 'payments', query: { direction: 'out', ...rangeQuery.value } },
     },
-  ]
+  ])
 })
 
 const balanceTiles = computed<Tile[]>(() => {
   const s = summary.value
   if (!s) return []
-  return [
+  return linked([
     {
       label: 'Receivables',
       value: money(s.receivables),
@@ -188,7 +226,7 @@ const balanceTiles = computed<Tile[]>(() => {
       to: { name: 'detection' },
       alert: s.open_flags > 0,
     },
-  ]
+  ])
 })
 
 const monthLabels = computed(() => months.value.map((m) => month(m.month)))
@@ -232,8 +270,33 @@ const control =
 <template>
   <section class="space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">Dashboard</h2>
+      <h2 class="text-lg font-medium">
+        Dashboard
+        <span class="font-normal text-slate-500">
+          — {{ consolidated ? `all my companies (${auth.companies.length})` : auth.company?.name }}
+        </span>
+      </h2>
       <div class="flex flex-wrap items-center gap-2">
+        <div
+          v-if="auth.companies.length > 1"
+          class="flex rounded border border-slate-300 bg-white text-sm"
+          role="tablist"
+        >
+          <button
+            v-for="option in [
+              { value: 'company', label: 'This company' },
+              { value: 'all', label: 'All my companies' },
+            ] as const"
+            :key="option.value"
+            role="tab"
+            :aria-selected="scope === option.value"
+            class="px-3 py-1.5 first:rounded-l last:rounded-r"
+            :class="scope === option.value ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'"
+            @click="scope = option.value"
+          >
+            {{ option.label }}
+          </button>
+        </div>
         <select v-model="preset" aria-label="Period" :class="control">
           <option v-for="p in presets" :key="p.value" :value="p.value">{{ p.label }}</option>
         </select>
@@ -258,16 +321,18 @@ const control =
           </span>
         </h3>
         <div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <RouterLink
+          <component
+            :is="tile.to ? RouterLink : 'div'"
             v-for="tile in flowTiles"
             :key="tile.label"
-            :to="tile.to!"
-            class="rounded-lg border border-slate-200 bg-white p-4 hover:border-slate-400"
+            :to="tile.to"
+            class="rounded-lg border border-slate-200 bg-white p-4"
+            :class="tile.to ? 'hover:border-slate-400' : ''"
           >
             <div class="text-sm text-slate-600">{{ tile.label }}</div>
             <div class="mt-1 text-xl font-semibold tabular-nums">{{ tile.value }}</div>
             <div class="text-xs text-slate-500">{{ tile.note }}</div>
-          </RouterLink>
+          </component>
         </div>
       </div>
 
@@ -293,6 +358,49 @@ const control =
             </div>
             <div class="text-xs text-slate-500">{{ tile.note }}</div>
           </component>
+        </div>
+      </div>
+
+      <div v-if="consolidated" class="rounded-lg border border-slate-200 bg-white p-4">
+        <h3 class="font-medium">
+          By company
+          <span class="text-sm font-normal text-slate-500">
+            each company's own figures; the totals above add these up
+          </span>
+        </h3>
+        <div class="overflow-x-auto">
+          <table class="mt-3 w-full text-left text-sm tabular-nums">
+            <thead class="text-slate-600">
+              <tr>
+                <th class="py-1 font-medium">Company</th>
+                <th class="py-1 text-right font-medium">Sales</th>
+                <th class="py-1 text-right font-medium">Purchases</th>
+                <th class="py-1 text-right font-medium">Receivables</th>
+                <th class="py-1 text-right font-medium">Payables</th>
+                <th class="py-1 text-right font-medium">Open flags</th>
+                <th class="py-1"><span class="sr-only">Open</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in perCompany"
+                :key="row.company.id"
+                class="border-t border-slate-100"
+              >
+                <td class="py-1.5">{{ row.company.name }}</td>
+                <td class="py-1.5 text-right">{{ money(row.summary.sales_total) }}</td>
+                <td class="py-1.5 text-right">{{ money(row.summary.purchases_total) }}</td>
+                <td class="py-1.5 text-right">{{ money(row.summary.receivables) }}</td>
+                <td class="py-1.5 text-right">{{ money(row.summary.payables) }}</td>
+                <td class="py-1.5 text-right">{{ row.summary.open_flags }}</td>
+                <td class="py-1.5 text-right">
+                  <button type="button" class="underline" @click="openCompany(row.company.id)">
+                    Open
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -346,7 +454,7 @@ const control =
         </table>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-2">
+      <div v-if="!consolidated" class="grid gap-4 lg:grid-cols-2">
         <div
           v-for="block in [
             { title: 'Top customers', rows: topCustomers, verb: 'Sold' },

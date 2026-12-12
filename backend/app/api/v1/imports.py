@@ -7,7 +7,7 @@ from openpyxl import Workbook
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import CurrentUser, DbSession, Writer
+from app.api.deps import CompanyScope, CompanyWriter, DbSession
 from app.api.pagination import Page, Paging, paginate
 from app.importers.entities import ENTITIES
 from app.importers.table import MAX_FILE_BYTES
@@ -22,7 +22,7 @@ XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 @router.get("/templates/{entity}")
 def template(
-    entity: ImportEntity, _: CurrentUser, format: Literal["csv", "xlsx"] = "csv"
+    entity: ImportEntity, _: CompanyScope, format: Literal["csv", "xlsx"] = "csv"
 ) -> Response:
     """An empty file with the expected header row."""
     columns, _prepare = ENTITIES[entity]
@@ -45,7 +45,7 @@ def upload(
     entity: ImportEntity,
     file: Annotated[UploadFile, File(description=".csv or .xlsx, up to 5 MB")],
     db: DbSession,
-    user: Writer,
+    ctx: CompanyWriter,
     skip_invalid: Annotated[
         bool, Form(description="Save the valid rows even if other rows have errors")
     ] = False,
@@ -56,7 +56,9 @@ def upload(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="The file is larger than 5 MB"
         )
     try:
-        batch = run_import(db, user, entity, file.filename or "upload", content, skip_invalid)
+        batch = run_import(
+            db, ctx.company_id, ctx.user, entity, file.filename or "upload", content, skip_invalid
+        )
         db.commit()
     except AlreadyImportedError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
@@ -74,11 +76,15 @@ def upload(
 @router.get("")
 def history(
     db: DbSession,
-    _: CurrentUser,
+    ctx: CompanyScope,
     paging: Paging,
     entity: Annotated[ImportEntity | None, Query()] = None,
 ) -> Page[ImportBatchSummary]:
-    statement = select(ImportBatch).order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
+    statement = (
+        select(ImportBatch)
+        .where(ImportBatch.company_id == ctx.company_id)
+        .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
+    )
     if entity:
         statement = statement.where(ImportBatch.entity_type == entity)
     rows, total = paginate(db, statement, paging)
@@ -91,8 +97,12 @@ def history(
 
 
 @router.get("/{batch_id}")
-def get(batch_id: int, db: DbSession, _: CurrentUser) -> ImportBatchOut:
-    batch = db.get(ImportBatch, batch_id)
+def get(batch_id: int, db: DbSession, ctx: CompanyScope) -> ImportBatchOut:
+    batch = db.scalar(
+        select(ImportBatch).where(
+            ImportBatch.company_id == ctx.company_id, ImportBatch.id == batch_id
+        )
+    )
     if batch is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import not found")
     return ImportBatchOut.model_validate(batch)

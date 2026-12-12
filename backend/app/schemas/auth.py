@@ -1,6 +1,8 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
+
+from app.schemas.company import MyCompany
 
 
 class LoginRequest(BaseModel):
@@ -15,8 +17,7 @@ class TokenResponse(BaseModel):
 
 
 class UserOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
     email: str
-    role: str
+    is_superuser: bool
+    companies: list[MyCompany]  # by name; the role differs per company

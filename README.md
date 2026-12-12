@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 3 (detection) built, awaiting review.** Sign-in, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard and detection (rules plus Isolation Forest) work. The investigation queue and AI explanations come in Phase 4.
+> **Status: Phase 4 (multi-company) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up) and detection (rules plus Isolation Forest, per company) work. The investigation centre comes in Phase 5 and AI in Phase 6 (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
 
 ## What the MVP does
 
@@ -46,10 +46,11 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 python -m venv backend\.venv
 backend\.venv\Scripts\pip install -r backend\requirements-dev.txt
 cd backend
-.venv\Scripts\alembic upgrade head
-.venv\Scripts\python -m scripts.create_user you@example.com --role admin   # asks for a password
+.venv\Scripts\alembic upgrade head                 # as the table owner (MIGRATION_DATABASE_URL)
+.venv\Scripts\python -m scripts.setup_app_role     # the API's own login (DATABASE_URL)
+.venv\Scripts\python -m scripts.create_user you@example.com --superuser --company DEMO --company-name "Demo Company" --role admin   # asks for a password
 cd ..
-backend\.venv\Scripts\uvicorn app.main:app --reload --app-dir backend
+backend\.venv\Scripts\uvicorn app.main:app --app-dir backend
 
 # frontend (second terminal)  -> http://localhost:5180
 cd frontend
@@ -59,9 +60,13 @@ npm run dev
 
 **Sample data:** `cd backend; .venv\Scripts\python -m scripts.generate_data --xlsx` writes a synthetic distributor's books (about 3,100 invoices and 2,900 payments over 18 months) to `data/generated/`, with about 3% injected anomalies. The answer key goes to `data/generated/evaluation/` and is only for measuring detection; never import it. The same `--seed` always gives the same files.
 
+**Several companies:** `generate_data --companies 3` writes a large, a medium and a tiny company (under 200 records), one folder each with its own answer key, listed in `data/generated/companies.csv`. `python -m scripts.load_generated --user you@example.com --detect` creates those companies, makes you their admin, imports them through the normal importer and runs detection. Score one company with `python -m scripts.evaluate_detection --company NORTH --answer-key ..\data\generated\north\evaluation\answer_key.csv`.
+
 **Trying the import page:** `data/samples/` has two small files: four parties, then invoices with deliberate mistakes. See [data/samples/README.md](data/samples/README.md).
 
-The API will not start without `JWT_SECRET` (at least 32 characters). There is no sign-up: users are created with `scripts.create_user`, with role `admin`, `analyst` or `viewer`. Add `--reset-password` to change a password.
+The API will not start without `JWT_SECRET` (at least 32 characters). There is no sign-up: users are created with `scripts.create_user`. Roles (`admin`, `analyst`, `viewer`) are per company: `--company CODE --role analyst` adds a user to a company, and company admins manage members on the Companies page. `--superuser` lets a user create companies; it gives no access to company data by itself. Add `--reset-password` to change a password.
+
+**Company isolation:** every company-owned row carries `company_id`. The API checks the user's membership of the company named in the `X-Company-Id` header (an unknown company gives 404), filters every query by it, and PostgreSQL row-level security enforces the same rule underneath. That only works if the API connects as a role that does not own the tables: `DATABASE_URL` is that role (`financial_eye_app`), and `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `setup_app_role`. The API logs a warning at startup if `DATABASE_URL` can bypass row-level security.
 
 Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 

@@ -3,6 +3,9 @@
 Cancelled invoices count nowhere. Sales, purchases, money received and money paid follow the date
 range. Receivables, payables, overdue amounts, ageing and unallocated payments are balances as they
 stand today, whatever the range.
+
+Every figure is for one company. The consolidated view adds up the figures of each company the
+user belongs to; it never mixes records of different companies in one query.
 """
 
 from datetime import date, timedelta
@@ -48,21 +51,30 @@ OPEN_INVOICE = Invoice.status.in_(OPEN_STATUSES)
 INVOICE_BALANCE = Invoice.total - Invoice.amount_paid
 
 
-def _open_flags(db: Session, *scope: ColumnElement) -> int:
+def _open_flags(db: Session, company_id: int, *scope: ColumnElement) -> int:
     statement = (
         select(func.count())
         .select_from(Alert)
-        .where(Alert.is_active, Alert.status.in_(OPEN_ALERT_STATUSES), *scope)
+        .where(
+            Alert.company_id == company_id,
+            Alert.is_active,
+            Alert.status.in_(OPEN_ALERT_STATUSES),
+            *scope,
+        )
     )
     return db.scalar(statement) or 0
 
 
-def summary(db: Session, date_from: date | None, date_to: date | None, today: date) -> Summary:
+def summary(
+    db: Session, company_id: int, date_from: date | None, date_to: date | None, today: date
+) -> Summary:
+    invoices = Invoice.company_id == company_id
+    payments = Payment.company_id == company_id
     flows = {
         kind: (_money(total), count)
         for kind, total, count in db.execute(
             select(Invoice.invoice_type, func.sum(Invoice.total), func.count())
-            .where(LIVE_INVOICE, *_between(Invoice.invoice_date, date_from, date_to))
+            .where(invoices, LIVE_INVOICE, *_between(Invoice.invoice_date, date_from, date_to))
             .group_by(Invoice.invoice_type)
         )
     }
@@ -70,7 +82,7 @@ def summary(db: Session, date_from: date | None, date_to: date | None, today: da
         direction: _money(total)
         for direction, total in db.execute(
             select(Payment.direction, func.sum(Payment.amount))
-            .where(*_between(Payment.payment_date, date_from, date_to))
+            .where(payments, *_between(Payment.payment_date, date_from, date_to))
             .group_by(Payment.direction)
         )
     }
@@ -84,16 +96,16 @@ def summary(db: Session, date_from: date | None, date_to: date | None, today: da
                 func.sum(case((overdue, INVOICE_BALANCE), else_=0)),
                 func.count().filter(overdue),
             )
-            .where(OPEN_INVOICE)
+            .where(invoices, OPEN_INVOICE)
             .group_by(Invoice.invoice_type)
         )
     }
     unallocated = {
         direction: _money(total)
         for direction, total in db.execute(
-            select(Payment.direction, func.sum(Payment.amount - Payment.allocated_amount)).group_by(
-                Payment.direction
-            )
+            select(Payment.direction, func.sum(Payment.amount - Payment.allocated_amount))
+            .where(payments)
+            .group_by(Payment.direction)
         )
     }
     no_balance = (ZERO, ZERO, 0)
@@ -115,7 +127,7 @@ def summary(db: Session, date_from: date | None, date_to: date | None, today: da
         overdue_purchases_count=balances.get("purchase", no_balance)[2],
         unallocated_received=unallocated.get("in", ZERO),
         unallocated_paid=unallocated.get("out", ZERO),
-        open_flags=_open_flags(db),
+        open_flags=_open_flags(db, company_id),
     )
 
 
@@ -123,7 +135,7 @@ def _month_key(day: date) -> str:
     return f"{day.year:04d}-{day.month:02d}"
 
 
-def monthly(db: Session, date_from: date | None, date_to: date | None) -> Monthly:
+def monthly(db: Session, company_id: int, date_from: date | None, date_to: date | None) -> Monthly:
     """Every month from the first to the last with any activity in the range, gaps as zero."""
     invoice_month = func.date_trunc("month", Invoice.invoice_date)
     payment_month = func.date_trunc("month", Payment.payment_date)
@@ -131,34 +143,47 @@ def monthly(db: Session, date_from: date | None, date_to: date | None) -> Monthl
     rows = list(
         db.execute(
             select(invoice_month, Invoice.invoice_type, func.sum(Invoice.total))
-            .where(LIVE_INVOICE, *_between(Invoice.invoice_date, date_from, date_to))
+            .where(
+                Invoice.company_id == company_id,
+                LIVE_INVOICE,
+                *_between(Invoice.invoice_date, date_from, date_to),
+            )
             .group_by(invoice_month, Invoice.invoice_type)
         )
     )
     rows += list(
         db.execute(
             select(payment_month, Payment.direction, func.sum(Payment.amount))
-            .where(*_between(Payment.payment_date, date_from, date_to))
+            .where(
+                Payment.company_id == company_id,
+                *_between(Payment.payment_date, date_from, date_to),
+            )
             .group_by(payment_month, Payment.direction)
         )
     )
     field = {"sales": "sales", "purchase": "purchases", "in": "received", "out": "paid"}
     for month, kind, total in rows:
         values.setdefault(_month_key(month), {})[field[kind]] = _money(total)
+    return _fill_months(values)
+
+
+MONTH_FIELDS = ("sales", "purchases", "received", "paid")
+
+
+def _fill_months(values: dict[str, dict[str, Decimal]]) -> Monthly:
     if not values:
         return Monthly(months=[])
-
     months = []
     first, last = min(values), max(values)
     year, month = int(first[:4]), int(first[5:])
     while (key := f"{year:04d}-{month:02d}") <= last:
         found = values.get(key, {})
-        months.append(Month(month=key, **{name: found.get(name, ZERO) for name in field.values()}))
+        months.append(Month(month=key, **{name: found.get(name, ZERO) for name in MONTH_FIELDS}))
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
     return Monthly(months=months)
 
 
-def ageing(db: Session, today: date) -> Ageing:
+def ageing(db: Session, company_id: int, today: date) -> Ageing:
     """Open balances by how many days past the due date they are."""
     bucket = case(
         (Invoice.due_date >= today, "current"),
@@ -169,7 +194,7 @@ def ageing(db: Session, today: date) -> Ageing:
         (kind, label): (_money(amount), count)
         for kind, label, amount, count in db.execute(
             select(Invoice.invoice_type, bucket, func.sum(INVOICE_BALANCE), func.count())
-            .where(OPEN_INVOICE)
+            .where(Invoice.company_id == company_id, OPEN_INVOICE)
             .group_by(Invoice.invoice_type, bucket)
         )
     }
@@ -186,7 +211,12 @@ def ageing(db: Session, today: date) -> Ageing:
 
 
 def top_parties(
-    db: Session, party_type: str, date_from: date | None, date_to: date | None, limit: int
+    db: Session,
+    company_id: int,
+    party_type: str,
+    date_from: date | None,
+    date_to: date | None,
+    limit: int,
 ) -> list[TopParty]:
     invoice_type = "sales" if party_type == "customer" else "purchase"
     invoiced = func.sum(Invoice.total)
@@ -199,6 +229,8 @@ def top_parties(
         )
         .join(Invoice, Invoice.party_id == Party.id)
         .where(
+            Party.company_id == company_id,
+            Invoice.company_id == company_id,
             Invoice.invoice_type == invoice_type,
             LIVE_INVOICE,
             *_between(Invoice.invoice_date, date_from, date_to),
@@ -228,7 +260,7 @@ def party_summary(db: Session, party: Party, today: date) -> PartySummary:
             func.sum(case((and_(OPEN_INVOICE, overdue), INVOICE_BALANCE), else_=0)),
             func.count().filter(OPEN_INVOICE),
             func.max(Invoice.invoice_date),
-        ).where(Invoice.party_id == party.id, LIVE_INVOICE)
+        ).where(Invoice.company_id == party.company_id, Invoice.party_id == party.id, LIVE_INVOICE)
     ).one()
     paid, payment_count, unallocated, last_payment = db.execute(
         select(
@@ -236,10 +268,11 @@ def party_summary(db: Session, party: Party, today: date) -> PartySummary:
             func.count(),
             func.sum(Payment.amount - Payment.allocated_amount),
             func.max(Payment.payment_date),
-        ).where(Payment.party_id == party.id)
+        ).where(Payment.company_id == party.company_id, Payment.party_id == party.id)
     ).one()
     flags = _open_flags(
         db,
+        party.company_id,
         or_(
             and_(
                 Alert.entity_type == "invoice",
@@ -266,3 +299,49 @@ def party_summary(db: Session, party: Party, today: date) -> PartySummary:
         last_payment_date=last_payment,
         open_flags=flags,
     )
+
+
+# ---------- consolidated: the sum of each company's figures ----------
+
+SUMMED_FIELDS = [
+    name
+    for name, info in Summary.model_fields.items()
+    if name not in ("date_from", "date_to", "as_of")
+]
+
+
+def add_summaries(parts: list[Summary], date_from: date | None, date_to: date | None,
+                  today: date) -> Summary:  # fmt: skip
+    totals: dict[str, Decimal | int] = {}
+    for name in SUMMED_FIELDS:
+        values = [getattr(part, name) for part in parts]
+        is_count = Summary.model_fields[name].annotation is int
+        totals[name] = sum(values, start=0 if is_count else ZERO)
+    return Summary(date_from=date_from, date_to=date_to, as_of=today, **totals)
+
+
+def add_monthly(parts: list[Monthly]) -> Monthly:
+    values: dict[str, dict[str, Decimal]] = {}
+    for part in parts:
+        for month in part.months:
+            found = values.setdefault(month.month, {})
+            for name in MONTH_FIELDS:
+                found[name] = found.get(name, ZERO) + getattr(month, name)
+    return _fill_months(values)
+
+
+def add_ageing(parts: list[Ageing], today: date) -> Ageing:
+    def total(side: str) -> list[AgeingRow]:
+        rows: dict[str, AgeingRow] = {}
+        for part in parts:
+            for row in getattr(part, side):
+                previous = rows.get(row.bucket)
+                rows[row.bucket] = AgeingRow(
+                    bucket=row.bucket,
+                    amount=row.amount + (previous.amount if previous else ZERO),
+                    count=row.count + (previous.count if previous else 0),
+                )
+        labels = ["current", *(label for label, _ in AGE_BUCKETS), "90+"]
+        return [rows.get(label, AgeingRow(bucket=label, amount=ZERO, count=0)) for label in labels]
+
+    return Ageing(as_of=today, receivables=total("receivables"), payables=total("payables"))

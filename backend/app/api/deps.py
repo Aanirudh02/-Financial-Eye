@@ -1,22 +1,31 @@
-"""Shared request dependencies: the database session, the signed-in user and today's date."""
+"""Shared request dependencies: the database session, the signed-in user, the company the request
+works in, and today's date.
 
+Company-scoped routes depend on `CompanyScope` (any member) or `CompanyWriter` (admin or analyst).
+The company comes from the `X-Company-Id` header. A company that does not exist and one the user
+is not a member of both answer 404, so ids of other companies cannot be discovered.
+"""
+
+from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import read_access_token
-from app.db.session import SessionLocal, get_db
+from app.db.session import SessionLocal, get_db, scope_session
 from app.ml.runner import SessionFactory
-from app.models import User
+from app.models import Company, CompanyMember, User
 
 DbSession = Annotated[Session, Depends(get_db)]
 
 _bearer = HTTPBearer(auto_error=False)
 
 WRITER_ROLES = frozenset({"admin", "analyst"})
+NOT_FOUND = "Company not found"
 
 
 def get_current_user(
@@ -37,14 +46,101 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_writer(user: CurrentUser) -> User:
-    """Analysts and admins may change data; viewers may only read."""
-    if user.role not in WRITER_ROLES:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only account")
+def require_superuser(user: CurrentUser) -> User:
+    if not user.is_superuser:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Superusers only")
     return user
 
 
-Writer = Annotated[User, Depends(require_writer)]
+Superuser = Annotated[User, Depends(require_superuser)]
+
+
+@dataclass(frozen=True)
+class CompanyContext:
+    """The company a request works in, and the user's role there."""
+
+    company: Company
+    role: str
+    user: User
+
+    @property
+    def company_id(self) -> int:
+        return self.company.id
+
+    @property
+    def can_write(self) -> bool:
+        return self.role in WRITER_ROLES
+
+
+def get_company(
+    db: DbSession,
+    user: CurrentUser,
+    x_company_id: Annotated[
+        int | None, Header(description="The company this request works in")
+    ] = None,
+) -> CompanyContext:
+    if x_company_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a company: send its id in the X-Company-Id header",
+        )
+    row = db.execute(
+        select(Company, CompanyMember.role)
+        .join(CompanyMember, CompanyMember.company_id == Company.id)
+        .where(
+            Company.id == x_company_id,
+            Company.is_active,
+            CompanyMember.user_id == user.id,
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    company, role = row
+    scope_session(db, [company.id])
+    return CompanyContext(company=company, role=role, user=user)
+
+
+CompanyScope = Annotated[CompanyContext, Depends(get_company)]
+
+
+def require_company_writer(context: CompanyScope) -> CompanyContext:
+    """Analysts and admins of the company may change its data; viewers may only read."""
+    if not context.can_write:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Read-only access")
+    return context
+
+
+CompanyWriter = Annotated[CompanyContext, Depends(require_company_writer)]
+
+
+def member_companies(user: User, db: Session) -> list[tuple[Company, str]]:
+    """The active companies the user belongs to, with the role in each, by name."""
+    return [
+        (company, role)
+        for company, role in db.execute(
+            select(Company, CompanyMember.role)
+            .join(CompanyMember, CompanyMember.company_id == Company.id)
+            .where(CompanyMember.user_id == user.id, Company.is_active)
+            .order_by(Company.name, Company.id)
+        )
+    ]
+
+
+@dataclass(frozen=True)
+class AllCompanies:
+    """Every company the user belongs to, for the read-only consolidated view."""
+
+    companies: list[tuple[Company, str]]
+    user: User
+
+
+def get_all_companies(db: DbSession, user: CurrentUser) -> AllCompanies:
+    companies = member_companies(user, db)
+    scope_session(db, [company.id for company, _ in companies])
+    return AllCompanies(companies=companies, user=user)
+
+
+MemberCompanies = Annotated[AllCompanies, Depends(get_all_companies)]
 
 
 def today() -> date:
