@@ -175,7 +175,10 @@ def test_list_filters(client, writer, customer):
 
 
 def bank_line(db: Session, day: date, amount: str, reference: str | None, direction="in"):
+    from app.db.session import COMPANY_SCOPE
+
     line = BankTransaction(
+        company_id=db.info[COMPANY_SCOPE][0],
         txn_date=day,
         description="NEFT",
         external_reference=reference,

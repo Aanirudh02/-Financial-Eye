@@ -1,9 +1,11 @@
 """Detection runs: start one, execute it in the background, and store the alerts.
 
-A run fits the model on the current data and scores it; with a few thousand rows there is no saved
-model file. Alerts are upserted: a new run updates score and signals but never a reviewer's status
-or notes. The cached explanation is cleared only when the signals change. Records a run no longer
-flags stay as inactive alerts, so their review history is kept.
+Everything is per company: one run at a time per company, and a run reads and writes only its
+company's records (the background session is scoped to that company, so row-level security
+agrees). A run fits the model on the current data and scores it; with a few thousand rows there
+is no saved model file. Alerts are upserted: a new run updates score and signals but never a
+reviewer's status or notes. The cached explanation is cleared only when the signals change.
+Records a run no longer flags stay as inactive alerts, so their review history is kept.
 """
 
 import logging
@@ -14,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.db.session import scope_session
 from app.ml.anomaly import run_model
 from app.ml.frames import load
 from app.ml.params import DetectionParams
@@ -24,7 +27,7 @@ from app.models import Alert, AlertSignal, DetectionRun
 log = logging.getLogger(__name__)
 
 SessionFactory = Callable[[], AbstractContextManager[Session]]
-# any fixed number: makes concurrent "start a run" requests wait for each other
+# any fixed number: with the company id, makes concurrent "start a run" requests of one company wait
 START_LOCK = 4_817_002
 # clock_timestamp(), not now(): now() is when the transaction began, which would make every run
 # look instant
@@ -38,28 +41,38 @@ class RunInProgress(Exception):
         super().__init__(f"Detection run #{run.id} is still running")
 
 
-def start_run(db: Session, params: DetectionParams) -> DetectionRun:
+def start_run(db: Session, company_id: int, params: DetectionParams) -> DetectionRun:
     """Record a new run as running, or raise RunInProgress. The caller commits."""
-    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": START_LOCK})
-    running = db.scalar(select(DetectionRun).where(DetectionRun.status == "running"))
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key, CAST(:company AS integer))"),
+        {"key": START_LOCK, "company": company_id},
+    )
+    running = db.scalar(
+        select(DetectionRun).where(
+            DetectionRun.company_id == company_id, DetectionRun.status == "running"
+        )
+    )
     if running is not None:
         if datetime.now(UTC) - running.started_at < STALE_AFTER:
             raise RunInProgress(running)
         running.status = "failed"
         running.finished_at = func.clock_timestamp()
         running.error = "stopped responding (the server probably restarted)"
-    run = DetectionRun(status="running", params=params.as_dict())
+    run = DetectionRun(company_id=company_id, status="running", params=params.as_dict())
     db.add(run)
     db.flush()
     db.refresh(run)
     return run
 
 
-def execute_run(session_factory: SessionFactory, run_id: int, params: DetectionParams) -> None:
+def execute_run(
+    session_factory: SessionFactory, company_id: int, run_id: int, params: DetectionParams
+) -> None:
     """The background part. Never raises: a failure is recorded on the run."""
     try:
         with session_factory() as db:
-            summary = detect(db, run_id, params)
+            scope_session(db, [company_id])
+            summary = detect(db, company_id, run_id, params)
             run = db.get(DetectionRun, run_id)
             run.status = "done"
             run.finished_at = func.clock_timestamp()
@@ -71,6 +84,7 @@ def execute_run(session_factory: SessionFactory, run_id: int, params: DetectionP
         log.exception("detection run %s failed", run_id)
         with session_factory() as db:
             db.rollback()
+            scope_session(db, [company_id])
             run = db.get(DetectionRun, run_id)
             if run is not None:
                 run.status = "failed"
@@ -79,12 +93,12 @@ def execute_run(session_factory: SessionFactory, run_id: int, params: DetectionP
                 db.commit()
 
 
-def detect(db: Session, run_id: int, params: DetectionParams) -> dict:
-    frames = load(db)
+def detect(db: Session, company_id: int, run_id: int, params: DetectionParams) -> dict:
+    frames = load(db, company_id)
     rule_signals = run_rules(frames, params.rules)
     model_signals, model_scored = run_model(frames, params.model)
     scored = [s for s in score_all(rule_signals + model_signals) if s.risk_level is not None]
-    _store(db, run_id, scored)
+    _store(db, company_id, run_id, scored)
 
     levels = {"high": 0, "medium": 0, "low": 0}
     for record in scored:
@@ -105,13 +119,15 @@ def _signature(signals) -> list[tuple]:
     return sorted((s.code, s.source, s.points, s.message) for s in signals)
 
 
-def _store(db: Session, run_id: int, scored: list[Scored]) -> None:
+def _store(db: Session, company_id: int, run_id: int, scored: list[Scored]) -> None:
     existing = {
         (alert.entity_type, alert.entity_id): alert
-        for alert in db.scalars(select(Alert).with_for_update())
+        for alert in db.scalars(
+            select(Alert).where(Alert.company_id == company_id).with_for_update()
+        )
     }
     old_signals: dict[int, list[AlertSignal]] = {}
-    for signal in db.scalars(select(AlertSignal)):
+    for signal in db.scalars(select(AlertSignal).where(AlertSignal.company_id == company_id)):
         old_signals.setdefault(signal.alert_id, []).append(signal)
 
     flagged: set[int] = set()
@@ -119,6 +135,7 @@ def _store(db: Session, run_id: int, scored: list[Scored]) -> None:
         alert = existing.get((record.entity_type, record.entity_id))
         if alert is None:
             alert = Alert(
+                company_id=company_id,
                 entity_type=record.entity_type,
                 entity_id=record.entity_id,
                 status="open",
@@ -141,6 +158,7 @@ def _store(db: Session, run_id: int, scored: list[Scored]) -> None:
         flagged.add(alert.id)
         db.add_all(
             AlertSignal(
+                company_id=company_id,
                 alert_id=alert.id,
                 code=s.code,
                 source=s.source,

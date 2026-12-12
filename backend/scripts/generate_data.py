@@ -4,9 +4,14 @@ Writes import files (parties, invoices, payments, bank transactions) and, in a s
 `evaluation/` folder, an answer key listing every injected anomaly. Detection never reads the
 answer key; evaluation compares alerts against it. All names, IDs and numbers are random.
 
+With --companies N, writes one folder per company, of different sizes (one large, one medium, one
+tiny with under 200 records, then medium), each with its own answer key, plus companies.csv.
+Load them with scripts/load_generated.py.
+
 Run from backend/:
     .venv\\Scripts\\python -m scripts.generate_data                 # seed 42 -> data/generated/
     .venv\\Scripts\\python -m scripts.generate_data --seed 7 --xlsx
+    .venv\\Scripts\\python -m scripts.generate_data --companies 3   # data/generated/<code>/
 """
 
 import argparse
@@ -101,6 +106,43 @@ SERVICE_SUPPLIERS = {
 }
 STOCK_SUPPLIERS = 18
 CUSTOMERS = 40
+
+
+
+@dataclass(frozen=True)
+class Size:
+    """How big a generated business is. "large" is the original single-company dataset."""
+
+    name: str
+    customers: int
+    stock_suppliers: int
+    service_kinds: tuple[str, ...]  # keys of SERVICE_SUPPLIERS
+    months: int
+    anomalies: dict[str, int]
+
+
+SIZES = {
+    "large": Size("large", CUSTOMERS, STOCK_SUPPLIERS, tuple(SERVICE_SUPPLIERS), MONTHS,
+                  ANOMALY_COUNTS),
+    "medium": Size("medium", 15, 7, ("rent", "power", "freight"), 12, {
+        "dup_invoice_exact": 8, "dup_invoice_near": 5, "dup_payment_ref": 5,
+        "dup_payment_near": 5, "amount_outlier": 8, "freq_burst": 2, "new_party_large": 1,
+        "discount_unusual": 6, "price_variation": 6,
+    }),
+    # under 200 invoices and payments: too few for the model, so detection relies on rules
+    "tiny": Size("tiny", 4, 2, ("rent",), 4, {
+        "dup_invoice_exact": 2, "dup_invoice_near": 1, "dup_payment_ref": 1,
+        "dup_payment_near": 1, "amount_outlier": 0, "freq_burst": 0, "new_party_large": 0,
+        "discount_unusual": 1, "price_variation": 1,
+    }),
+}  # fmt: skip
+# --companies N: (code, name, size) of each company, in order; more than four are medium
+COMPANY_PLAN = [
+    ("NORTH", "Northwind Electricals", "large"),
+    ("RIVER", "Riverside Traders", "medium"),
+    ("LAMP", "Little Lamp Shop", "tiny"),
+    ("HILL", "Hillcrest Supplies", "medium"),
+]
 
 PAY_STYLES = {
     "customer": (["prompt", "late", "split", "slow"], [0.5, 0.3, 0.15, 0.05]),
@@ -218,10 +260,11 @@ def robust_z(value: float, history: list[float]) -> float:
 
 
 class Generator:
-    def __init__(self, seed: int, end: date):
+    def __init__(self, seed: int, end: date, size: Size = SIZES["large"]):
         self.rng = np.random.default_rng(seed)
         self.end = end
-        self.start = self._months_before(end, MONTHS)
+        self.size = size
+        self.start = self._months_before(end, size.months)
         self.parties: list[Party] = []
         self.invoices: list[Invoice] = []
         self.payments: list[Payment] = []
@@ -334,7 +377,7 @@ class Generator:
 
     def make_parties(self) -> None:
         catalogue = [Item(d, p) for d, p in PRODUCTS]
-        for n in range(1, CUSTOMERS + 1):
+        for n in range(1, self.size.customers + 1):
             name = self.company_name()
             email, phone = self.contact(name)
             styles, weights = PAY_STYLES["customer"]
@@ -353,10 +396,12 @@ class Generator:
             )  # fmt: skip
 
         code = 0
-        for _ in range(STOCK_SUPPLIERS):
+        for _ in range(self.size.stock_suppliers):
             code += 1
             self.parties.append(self.stock_supplier(code, catalogue))
         for kind, (count, description, price, rate, credit) in SERVICE_SUPPLIERS.items():
+            if kind not in self.size.service_kinds:
+                continue
             for _ in range(count):
                 code += 1
                 name = self.company_name()
@@ -452,7 +497,7 @@ class Generator:
                     if day <= self.end:
                         self.new_invoice(invoice_type, party, day, self.service_lines(party, day))
                 continue
-            count = int(self.rng.poisson(party.monthly_rate * MONTHS))
+            count = int(self.rng.poisson(party.monthly_rate * self.size.months))
             for _ in range(count):
                 day = self.random_date(self.start, self.end)
                 lines = (
@@ -743,7 +788,7 @@ class Generator:
     # ---------- run ----------
 
     def run(self) -> Dataset:
-        counts = ANOMALY_COUNTS
+        counts = self.size.anomalies
         self.make_parties()
         self.normal_trading()
         self.calibrate_purchases()
@@ -764,8 +809,15 @@ class Generator:
         return Dataset(self.parties, self.invoices, self.payments, self.bank, self.labels)
 
 
-def generate(seed: int = 42, end: date = DEFAULT_END) -> Dataset:
-    return Generator(seed, end).run()
+def generate(seed: int = 42, end: date = DEFAULT_END, size: str = "large") -> Dataset:
+    return Generator(seed, end, SIZES[size]).run()
+
+
+def company_plan(count: int) -> list[tuple[str, str, str]]:
+    """(code, name, size) for --companies N."""
+    plan = COMPANY_PLAN[:count]
+    plan += [(f"CO{n}", f"Company {n}", "medium") for n in range(len(plan) + 1, count + 1)]
+    return plan
 
 
 # ---------- output ----------
@@ -896,14 +948,30 @@ def main() -> None:
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--xlsx", action="store_true", help="also write Excel files")
+    parser.add_argument("--companies", type=int, default=1,
+                        help="write N companies of different sizes, one folder each")  # fmt: skip
     args = parser.parse_args()
 
-    data = generate(args.seed, args.end)
-    write(data, args.out, args.xlsx)
-    print(summary(data))
-    print(
-        f"\nImport files: {args.out}\nAnswer key:   {args.out / 'evaluation'} (never import this)"
-    )
+    if args.companies <= 1:
+        data = generate(args.seed, args.end)
+        write(data, args.out, args.xlsx)
+        print(summary(data))
+        print(f"\nImport files: {args.out}\n"
+              f"Answer key:   {args.out / 'evaluation'} (never import this)")  # fmt: skip
+        return
+
+    rows = []
+    for index, (code, name, size) in enumerate(company_plan(args.companies)):
+        seed = args.seed + index  # the first company is the same as a single-company run
+        data = generate(seed, args.end, size)
+        folder = code.lower()
+        write(data, args.out / folder, args.xlsx)
+        rows.append([code, name, size, seed, folder])
+        print(f"\n{name} ({code}, {size}, seed {seed})\n{summary(data)}")
+    write_csv(args.out / "companies.csv", ["code", "name", "size", "seed", "folder"], rows)
+    print(f"\nOne folder per company in {args.out}, listed in companies.csv; each answer key is "
+          "in its folder's evaluation/ (never import it).\n"
+          "Load them with: python -m scripts.load_generated")  # fmt: skip
 
 
 if __name__ == "__main__":

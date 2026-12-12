@@ -15,7 +15,7 @@ from app.ml.params import DetectionParams, RuleParams
 from app.ml.runner import detect
 from app.ml.scoring import combine, level_for
 from app.ml.signals import Signal
-from app.models import Alert, AlertNote, AlertSignal, DetectionRun, User
+from app.models import Alert, AlertNote, AlertSignal, Company, DetectionRun, User
 from scripts.evaluate_detection import evaluate
 from tests.detection_data import import_generated
 from tests.helpers import make_invoice, make_party, make_payment
@@ -179,7 +179,8 @@ def test_run_flags_duplicates_and_keeps_review_data(
     invoice_alert.status = "dismissed"
     invoice_alert.explanation = "cached text"
     reviewer = db.scalar(select(User))
-    db.add(AlertNote(alert_id=invoice_alert.id, user_id=reviewer.id, note="checked"))
+    db.add(AlertNote(company_id=invoice_alert.company_id, alert_id=invoice_alert.id,
+                     user_id=reviewer.id, note="checked"))  # fmt: skip
     db.flush()
     second = client.post(URL, headers=writer)
     assert second.status_code == 202
@@ -198,42 +199,43 @@ def test_run_flags_duplicates_and_keeps_review_data(
     assert gone.is_active is False and gone.status == "dismissed"
 
 
-def test_changed_signals_clear_the_cached_explanation(db: Session):
+def test_changed_signals_clear_the_cached_explanation(db: Session, company: Company):
     from app.ml.runner import _store
     from app.ml.scoring import Scored
 
     runs = []
     for _ in range(3):
-        run = DetectionRun(status="running", params={})
+        run = DetectionRun(company_id=company.id, status="running", params={})
         db.add(run)
         db.flush()
         runs.append(run.id)
     duplicate = signal("DUP_INVOICE_EXACT", 85)
     burst = signal("FREQ_BURST", 45)
 
-    _store(db, runs[0], [Scored("invoice", 1, 85, "high", [duplicate])])
+    _store(db, company.id, runs[0], [Scored("invoice", 1, 85, "high", [duplicate])])
     alert = db.scalar(select(Alert).where(Alert.entity_id == 1))
     alert.explanation = "cached"
-    _store(db, runs[1], [Scored("invoice", 1, 85, "high", [duplicate])])
+    _store(db, company.id, runs[1], [Scored("invoice", 1, 85, "high", [duplicate])])
     assert alert.explanation == "cached"  # same reasons: the explanation still fits
-    _store(db, runs[2], [Scored("invoice", 1, 95, "high", [duplicate, burst])])
+    _store(db, company.id, runs[2], [Scored("invoice", 1, 95, "high", [duplicate, burst])])
     assert alert.explanation is None and alert.risk_score == 95
     codes = db.scalars(select(AlertSignal.code).where(AlertSignal.alert_id == alert.id)).all()
     assert sorted(codes) == ["DUP_INVOICE_EXACT", "FREQ_BURST"]
 
 
-def test_only_one_run_at_a_time(client, writer, db: Session):
-    db.add(DetectionRun(status="running", params={}))
+def test_only_one_run_at_a_time(client, writer, db: Session, company: Company):
+    db.add(DetectionRun(company_id=company.id, status="running", params={}))
     db.flush()
     response = client.post(URL, headers=writer)
     assert response.status_code == 409
     assert "still running" in response.json()["detail"]
 
 
-def test_a_stale_run_does_not_block(client, writer, db: Session, background_uses_test_session):
+def test_a_stale_run_does_not_block(client, writer, db: Session, company: Company,
+                                    background_uses_test_session):  # fmt: skip
     from datetime import UTC, datetime
 
-    stale = DetectionRun(status="running", params={},
+    stale = DetectionRun(company_id=company.id, status="running", params={},
                          started_at=datetime.now(UTC) - timedelta(hours=2))  # fmt: skip
     db.add(stale)
     db.flush()
@@ -286,15 +288,15 @@ def test_dashboard_counts_open_flags(client, writer, db: Session, background_use
 
 
 @pytest.mark.parametrize("seed", [42, 7])
-def test_planted_problems_are_found(client, writer, db: Session, tmp_path, seed):
+def test_planted_problems_are_found(client, writer, db: Session, company: Company, tmp_path, seed):
     """Success criterion 3: every planted duplicate is flagged. The other numbers guard against
     regressions; they test the pipeline on planted patterns, not real-world accuracy."""
     answers = import_generated(client, writer, seed, tmp_path)
-    run = DetectionRun(status="running", params={})
+    run = DetectionRun(company_id=company.id, status="running", params={})
     db.add(run)
     db.flush()
-    detect(db, run.id, DetectionParams())
-    report = evaluate(db, answers)
+    detect(db, company.id, run.id, DetectionParams())
+    report = evaluate(db, company.id, answers)
 
     assert report.unmatched_labels == 0
     for kind in ("dup_invoice_exact", "dup_invoice_near", "dup_payment_ref", "dup_payment_near"):
@@ -310,6 +312,24 @@ def test_planted_problems_are_found(client, writer, db: Session, tmp_path, seed)
     for alert in db.scalars(select(Alert)):
         assert alert.risk_level in ("high", "medium", "low")
         assert db.scalar(select(AlertSignal).where(AlertSignal.alert_id == alert.id))
+
+
+def test_a_tiny_company_uses_rules_only_and_still_finds_duplicates(
+    client, writer, db: Session, company: Company, tmp_path
+):
+    """Below the model's minimum group size the model is skipped (the run summary says so);
+    duplicate rules always run. Nothing is borrowed from other companies."""
+    answers = import_generated(client, writer, 42, tmp_path, size="tiny")
+    run = DetectionRun(company_id=company.id, status="running", params={})
+    db.add(run)
+    db.flush()
+    summary = detect(db, company.id, run.id, DetectionParams())
+    assert set(summary["model_scored"].values()) == {0}
+    assert summary["records_scored"] < 200
+    report = evaluate(db, company.id, answers)
+    for kind in ("dup_invoice_exact", "dup_invoice_near", "dup_payment_ref", "dup_payment_near"):
+        caught, total = report.recall_by_type[kind]
+        assert caught == total, f"{kind}: {caught} of {total}"
 
 
 def test_amounts_compare_exactly(client, writer, db: Session, background_uses_test_session):

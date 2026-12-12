@@ -11,12 +11,19 @@ class DuplicateCodeError(Exception):
         super().__init__(f"A party with code {code} already exists")
 
 
-def find_by_code(db: Session, code: str) -> Party | None:
-    return db.scalar(select(Party).where(Party.code == normalize_code(code)))
+def find_by_code(db: Session, company_id: int, code: str) -> Party | None:
+    return db.scalar(
+        select(Party).where(Party.company_id == company_id, Party.code == normalize_code(code))
+    )
+
+
+def get_party(db: Session, company_id: int, party_id: int) -> Party | None:
+    return db.scalar(select(Party).where(Party.company_id == company_id, Party.id == party_id))
 
 
 def create_party(
     db: Session,
+    company_id: int,
     *,
     party_type: str,
     code: str,
@@ -26,9 +33,10 @@ def create_party(
     phone: str | None = None,
 ) -> Party:
     code = normalize_code(code)
-    if find_by_code(db, code):
+    if find_by_code(db, company_id, code):
         raise DuplicateCodeError(code)
     party = Party(
+        company_id=company_id,
         party_type=party_type,
         code=code,
         name=name,

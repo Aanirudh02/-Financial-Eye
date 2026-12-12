@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import CurrentUser, DbSession, Writer
+from app.api.deps import CompanyScope, CompanyWriter, DbSession
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
 from app.models import BankTransaction, Invoice, Payment, PaymentAllocation
 from app.schemas.finance import (
@@ -50,11 +50,17 @@ def detail_of(db: DbSession, payment: Payment) -> PaymentOut:
     allocations = db.execute(
         select(PaymentAllocation, Invoice)
         .join(Invoice, Invoice.id == PaymentAllocation.invoice_id)
-        .where(PaymentAllocation.payment_id == payment.id)
+        .where(
+            PaymentAllocation.company_id == payment.company_id,
+            PaymentAllocation.payment_id == payment.id,
+        )
         .order_by(Invoice.invoice_date, Invoice.id)
     )
     bank = db.scalar(
-        select(BankTransaction).where(BankTransaction.matched_payment_id == payment.id)
+        select(BankTransaction).where(
+            BankTransaction.company_id == payment.company_id,
+            BankTransaction.matched_payment_id == payment.id,
+        )
     )
     return PaymentOut(
         **summary_of(payment),
@@ -74,7 +80,7 @@ def detail_of(db: DbSession, payment: Payment) -> PaymentOut:
 @router.get("")
 def list_payments(
     db: DbSession,
-    _: CurrentUser,
+    ctx: CompanyScope,
     paging: Paging,
     direction: Direction | None = None,
     party_id: int | None = None,
@@ -89,6 +95,7 @@ def list_payments(
 ) -> Page[PaymentSummary]:
     statement = (
         select(Payment)
+        .where(Payment.company_id == ctx.company_id)
         .options(selectinload(Payment.party))
         .order_by(order_by(sort, SORTABLE), Payment.id.desc())
     )
@@ -125,9 +132,9 @@ def list_payments(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create(body: PaymentCreate, db: DbSession, _: Writer) -> PaymentSaved:
+def create(body: PaymentCreate, db: DbSession, ctx: CompanyWriter) -> PaymentSaved:
     try:
-        payment = create_payment(db, body)
+        payment = create_payment(db, ctx.company_id, body)
     except PaymentError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     warnings = duplicate_warnings(db, payment)
@@ -136,8 +143,10 @@ def create(body: PaymentCreate, db: DbSession, _: Writer) -> PaymentSaved:
 
 
 @router.get("/{payment_id}")
-def get(payment_id: int, db: DbSession, _: CurrentUser) -> PaymentOut:
-    payment = db.get(Payment, payment_id)
+def get(payment_id: int, db: DbSession, ctx: CompanyScope) -> PaymentOut:
+    payment = db.scalar(
+        select(Payment).where(Payment.company_id == ctx.company_id, Payment.id == payment_id)
+    )
     if payment is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payment not found")
     return detail_of(db, payment)

@@ -9,9 +9,12 @@ from scripts.generate_data import ANSWER_KEY_COLUMNS, answer_key_rows, generate,
 FILES = [("parties", "parties"), ("invoices", "invoices"), ("payments", "payments")]
 
 
-def import_generated(client: TestClient, headers: dict, seed: int, folder: Path) -> list[dict]:
-    """Imports the dataset and returns its answer key rows (as the CSV would read)."""
-    data = generate(seed=seed)
+def import_generated(
+    client: TestClient, headers: dict, seed: int, folder: Path, size: str = "large"
+) -> list[dict]:
+    """Imports the dataset into the headers' company and returns its answer key rows (as the CSV
+    would read)."""
+    data = generate(seed=seed, size=size)
     write(data, folder)
     for entity, name in FILES:
         response = client.post(

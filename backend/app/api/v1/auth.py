@@ -1,8 +1,9 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, member_companies
 from app.core.security import create_access_token, verify_password
 from app.schemas.auth import LoginRequest, TokenResponse, UserOut
+from app.schemas.company import MyCompany
 from app.services.users import find_by_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -22,5 +23,14 @@ def login(body: LoginRequest, db: DbSession) -> TokenResponse:
 
 
 @router.get("/me")
-def me(user: CurrentUser) -> UserOut:
-    return UserOut.model_validate(user)
+def me(user: CurrentUser, db: DbSession) -> UserOut:
+    """The signed-in user and the companies they belong to, with their role in each."""
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        is_superuser=user.is_superuser,
+        companies=[
+            MyCompany(id=c.id, code=c.code, name=c.name, role=role)
+            for c, role in member_companies(user, db)
+        ],
+    )

@@ -16,10 +16,12 @@ from app.importers.columns import (
 from app.services.normalize import normalize_invoice_number
 from scripts.generate_data import (
     ANOMALY_COUNTS,
+    SIZES,
     Dataset,
     Invoice,
     Payment,
     answer_key_rows,
+    company_plan,
     generate,
     invoice_rows,
     payment_rows,
@@ -211,3 +213,29 @@ def test_written_files_have_template_columns_and_a_separate_answer_key(tmp_path,
     assert not (tmp_path / "answer_key.csv").exists()
     with (tmp_path / "evaluation" / "answer_key.csv").open(encoding="utf-8") as file:
         assert sum(1 for _ in file) == len(data.labels) + 1
+
+
+# ---------- company sizes (--companies N) ----------
+
+
+@pytest.mark.parametrize("seed", [42, 43, 7])
+def test_a_tiny_company_has_under_200_records(seed):
+    data = generate(seed=seed, size="tiny")
+    assert len(data.invoices) + len(data.payments) < 200
+    planted = Counter(label.anomaly_type for label in data.labels)
+    assert planted == Counter({k: v for k, v in SIZES["tiny"].anomalies.items() if v})
+
+
+def test_sizes_differ_and_large_is_the_original():
+    records = {
+        size: len(d.invoices) + len(d.payments)
+        for size, d in ((s, generate(seed=43, size=s)) for s in ("large", "medium", "tiny"))
+    }
+    assert records["large"] > records["medium"] > records["tiny"]
+    assert invoice_rows(generate(seed=5, size="large")) == invoice_rows(generate(seed=5))
+
+
+def test_company_plan():
+    assert [size for _, _, size in company_plan(3)] == ["large", "medium", "tiny"]
+    plan = company_plan(6)
+    assert len({code for code, _, _ in plan}) == 6 and plan[-1][2] == "medium"

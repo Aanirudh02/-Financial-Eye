@@ -1,0 +1,338 @@
+"""Company isolation through the API: a member of company A never sees or changes company B.
+
+The route lists below are checked against the app's real routes, so adding a router without an
+isolation check here makes `test_every_route_is_covered` fail.
+"""
+
+import re
+from contextlib import nullcontext
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_all_companies, get_company, session_factory
+from app.core.security import create_access_token
+from app.db.session import scope_session
+from app.main import app
+from app.models import Alert, BankTransaction, Company
+from app.services.companies import add_member
+from app.services.users import create_user
+from tests.conftest import new_company
+from tests.helpers import invoice_body, make_invoice, make_party, make_payment
+
+API = "/api/v1"
+
+# routes that are not about one company's records, and why
+NOT_COMPANY_SCOPED = {
+    ("GET", "/health"): "public",
+    ("GET", "/health/db"): "public",
+    ("POST", "/auth/login"): "public",
+    ("GET", "/auth/me"): "the user's own account",
+    ("GET", "/me/companies"): "the user's own memberships",
+    ("GET", "/companies"): "company admin, tested in test_companies.py",
+    ("POST", "/companies"): "superuser, tested in test_companies.py",
+    ("PATCH", "/companies/{company_id}"): "superuser, tested in test_companies.py",
+    ("GET", "/companies/{company_id}/members"): "company admin, tested in test_companies.py",
+    ("POST", "/companies/{company_id}/members"): "company admin, tested in test_companies.py",
+    ("PATCH", "/companies/{company_id}/members/{user_id}"): "company admin, test_companies.py",
+    ("DELETE", "/companies/{company_id}/members/{user_id}"): "company admin, test_companies.py",
+}
+# routes that read one record of the company by id: B's id must answer 404
+FOREIGN_ID = {
+    ("GET", "/parties/{party_id}"): ("party", None),
+    ("PATCH", "/parties/{party_id}"): ("party", {"name": "Taken over"}),
+    ("GET", "/parties/{party_id}/summary"): ("party", None),
+    ("GET", "/invoices/{invoice_id}"): ("invoice", None),
+    ("PUT", "/invoices/{invoice_id}"): ("invoice", "invoice_body"),
+    ("POST", "/invoices/{invoice_id}/cancel"): ("invoice", None),
+    ("GET", "/payments/{payment_id}"): ("payment", None),
+    ("GET", "/imports/{batch_id}"): ("batch", None),
+    ("GET", "/detection/runs/{run_id}"): ("run", None),
+}
+# lists and figures: checked in test_lists_and_figures_show_only_own_company
+LISTS = {
+    ("GET", "/parties"),
+    ("GET", "/invoices"),
+    ("GET", "/payments"),
+    ("GET", "/bank-transactions"),
+    ("GET", "/imports"),
+    ("GET", "/detection/runs"),
+    ("GET", "/dashboard/summary"),
+    ("GET", "/dashboard/monthly"),
+    ("GET", "/dashboard/ageing"),
+    ("GET", "/dashboard/top-parties"),
+}
+# writes: checked in test_writes_stay_inside_the_company
+WRITES = {
+    ("POST", "/parties"),
+    ("POST", "/invoices"),
+    ("POST", "/payments"),
+    ("POST", "/imports/{entity}"),
+    ("POST", "/bank-transactions/auto-match"),
+    ("POST", "/detection/runs"),
+}
+# same for every company
+SHARED = {("GET", "/imports/templates/{entity}"): "an empty template file"}
+CONSOLIDATED = {
+    ("GET", "/dashboard/consolidated/summary"),
+    ("GET", "/dashboard/consolidated/monthly"),
+    ("GET", "/dashboard/consolidated/ageing"),
+}
+
+
+def fill(path: str, value: object) -> str:
+    """The path with every {placeholder} replaced; an import {entity} becomes "parties"."""
+    return re.sub(r"\{(\w+)\}", lambda m: "parties" if m[1] == "entity" else str(value), path)
+
+
+def _depends_on(route: APIRoute, function) -> bool:
+    pending = list(route.dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        if dependency.call is function:
+            return True
+        pending += dependency.dependencies
+    return False
+
+
+def api_routes() -> list[tuple[str, str, APIRoute]]:
+    """(method, path without /api/v1, route) for every API endpoint. FastAPI keeps included
+    routers as wrappers that hold the prefix and the original routes."""
+    found = []
+    for entry in app.routes:
+        included = getattr(entry, "original_router", None)
+        if included is None:
+            continue
+        prefix = entry.include_context.prefix
+        for route in included.routes:
+            if isinstance(route, APIRoute) and prefix == API:
+                found += [(method, route.path, route) for method in route.methods]
+    assert len(found) > 30, "routes not found: has FastAPI changed how it stores them?"
+    return found
+
+
+def test_every_route_is_covered():
+    company_routes, other = set(), set()
+    for method, path, route in api_routes():
+        if _depends_on(route, get_company):
+            company_routes.add((method, path))
+        elif _depends_on(route, get_all_companies):
+            assert (method, path) in CONSOLIDATED, f"consolidated route not tested: {path}"
+        else:
+            other.add((method, path))
+    assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
+    covered = set(FOREIGN_ID) | LISTS | WRITES | set(SHARED)
+    assert company_routes == covered, (
+        f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
+    )
+
+
+# ---------- two companies with data ----------
+
+
+@pytest.fixture
+def background_in_test_session(db: Session):
+    app.dependency_overrides[session_factory] = lambda: lambda: nullcontext(db)
+
+
+def bank_csv(reference: str) -> bytes:
+    return (
+        "txn_date,description,external_reference,amount,direction\n"
+        f"2026-03-11,NEFT IN,{reference},100.00,in\n"
+    ).encode()
+
+
+def seed(client: TestClient, headers: dict, only_code: str, bank_reference: str) -> dict:
+    """A customer C1 (the same code in both companies), a duplicated invoice, a payment and a
+    bank line; then a detection run."""
+    customer = make_party(client, headers, "customer", "C1")
+    only = make_party(client, headers, "customer", only_code)
+    invoice = make_invoice(client, headers, customer["id"], invoice_number="INV-1")
+    copy = make_invoice(client, headers, customer["id"], invoice_number="INV-1")
+    payment = make_payment(client, headers, customer["id"], "100.00",
+                           allocations=[(invoice["id"], "100.00")],
+                           external_reference=f"PAY-{only_code}")  # fmt: skip
+    batch = client.post(
+        f"{API}/imports/bank-transactions",
+        files={"file": ("bank.csv", bank_csv(bank_reference))},
+        headers=headers,
+    )
+    assert batch.status_code == 201, batch.text
+    run = client.post(f"{API}/detection/runs", headers=headers)
+    assert run.status_code == 202, run.text
+    return {
+        "party": customer["id"],
+        "only_party": only["id"],
+        "invoice": invoice["id"],
+        "copy": copy["id"],
+        "payment": payment["id"],
+        "batch": batch.json()["id"],
+        "run": run.json()["id"],
+        "sales": sum(float(i["total"]) for i in (invoice, copy)),
+    }
+
+
+@pytest.fixture
+def two(client, db: Session, company: Company, headers_for, background_in_test_session):
+    other = new_company(db, "Other Company")
+    headers_b = headers_for("analyst", in_company=other)
+    # B's bank line carries A's payment reference: A must never match it
+    b = seed(client, headers_b, "ONLYB", bank_reference="PAY-ONLYA")
+    headers_a = headers_for("analyst")
+    a = seed(client, headers_a, "ONLYA", bank_reference="NOTHING-MATCHES")
+    return {"a": a, "b": b, "headers_a": headers_a, "headers_b": headers_b, "company_b": other}
+
+
+def test_a_company_the_user_does_not_belong_to_is_not_found(client, two):
+    """Every company route answers 404 for a company id the user is not a member of."""
+    headers = {**two["headers_a"], "X-Company-Id": str(two["company_b"].id)}
+    for method, path, route in api_routes():
+        if not _depends_on(route, get_company):
+            continue
+        response = client.request(method, API + fill(path, 1), headers=headers)
+        assert response.status_code == 404, (method, path, response.status_code)
+
+    missing = {k: v for k, v in two["headers_a"].items() if k != "X-Company-Id"}
+    assert client.get(f"{API}/parties", headers=missing).status_code == 400
+    unknown = {**two["headers_a"], "X-Company-Id": "999999999"}
+    assert client.get(f"{API}/parties", headers=unknown).status_code == 404
+
+
+def test_records_of_another_company_are_not_found(client, two):
+    b, headers = two["b"], two["headers_a"]
+    for (method, path), (kind, body) in FOREIGN_ID.items():
+        url = API + fill(path, b[kind])
+        if body == "invoice_body":  # a valid edit, so only the company decides the answer
+            body = invoice_body(two["a"]["party"])
+            del body["invoice_type"]
+        response = client.request(method, url, json=body, headers=headers)
+        assert response.status_code == 404, (method, path, response.text)
+
+
+def _ids(client, url: str, headers: dict) -> set[int]:
+    response = client.get(url, headers=headers, params={"page_size": 100})
+    assert response.status_code == 200, response.text
+    return {item["id"] for item in response.json()["items"]}
+
+
+def test_lists_and_figures_show_only_own_company(client, two):
+    """Exact sets: B's rows (same party code C1, same invoice numbers) never appear."""
+    a, headers = two["a"], two["headers_a"]
+    assert _ids(client, f"{API}/parties", headers) == {a["party"], a["only_party"]}
+    assert _ids(client, f"{API}/invoices", headers) == {a["invoice"], a["copy"]}
+    assert _ids(client, f"{API}/payments", headers) == {a["payment"]}
+    assert _ids(client, f"{API}/imports", headers) == {a["batch"]}
+    assert _ids(client, f"{API}/detection/runs", headers) == {a["run"]}
+    lines = client.get(f"{API}/bank-transactions", headers=headers).json()["items"]
+    assert len(lines) == 1 and lines[0]["external_reference"] == "NOTHING-MATCHES"
+
+    summary = client.get(f"{API}/dashboard/summary", headers=headers).json()
+    assert float(summary["sales_total"]) == a["sales"]
+    assert summary["sales_count"] == 2 and summary["open_flags"] == 1
+    months = client.get(f"{API}/dashboard/monthly", headers=headers).json()["months"]
+    assert sum(float(m["sales"]) for m in months) == a["sales"]
+    ageing = client.get(f"{API}/dashboard/ageing", headers=headers).json()
+    assert sum(row["count"] for row in ageing["receivables"]) == 2
+    top = client.get(f"{API}/dashboard/top-parties", params={"type": "customer"},
+                     headers=headers).json()  # fmt: skip
+    assert [row["party"]["id"] for row in top] == [a["party"]]
+
+
+def test_writes_stay_inside_the_company(client, db: Session, two):
+    a, b, headers = two["a"], two["b"], two["headers_a"]
+
+    # a party created in A is not in B, even with the same code as B's
+    created = client.post(f"{API}/parties", headers=headers,
+                          json={"party_type": "customer", "code": "ONLYB", "name": "Mine"})
+    assert created.status_code == 201  # codes are unique per company, not globally
+    assert created.json()["id"] not in _ids(client, f"{API}/parties", two["headers_b"])
+
+    # B's party and invoice cannot be used from A
+    response = client.post(f"{API}/invoices", json=invoice_body(b["party"]), headers=headers)
+    assert response.status_code == 422 and "does not exist" in response.text
+    payment = {"direction": "in", "party_id": b["party"], "payment_date": "2026-03-10",
+               "amount": "10.00", "method": "bank", "allocations": []}  # fmt: skip
+    assert client.post(f"{API}/payments", json=payment, headers=headers).status_code == 422
+    payment |= {"party_id": a["party"], "allocations": [{"invoice_id": b["copy"], "amount": "1"}]}
+    response = client.post(f"{API}/payments", json=payment, headers=headers)
+    assert response.status_code == 422 and "does not exist" in response.text
+
+    # an import may refer only to the company's own parties
+    csv = ("invoice_type,party_code,invoice_number,invoice_date,due_date,tax_pct,"
+           "item_description,quantity,unit_price,discount_pct\n"
+           "sales,ONLYB-X,N-1,2026-03-01,2026-03-31,18,Wire,1,10,0\n")  # fmt: skip
+    response = client.post(f"{API}/imports/invoices", headers=headers,
+                           files={"file": ("i.csv", csv.encode())})  # fmt: skip
+    assert response.json()["status"] == "failed"
+    # the same file can be imported by another company (the duplicate check is per company)
+    bank = client.post(f"{API}/imports/bank-transactions", headers=headers,
+                       files={"file": ("bank.csv", bank_csv("PAY-ONLYA"))})  # fmt: skip
+    assert bank.status_code == 201, bank.text
+
+    # A's auto-match never touches B's bank line, though it carries A's payment reference
+    client.post(f"{API}/bank-transactions/auto-match", headers=headers)
+    scope_session(db, [two["company_b"].id])
+    b_line = db.scalar(
+        select(BankTransaction).where(BankTransaction.company_id == two["company_b"].id)
+    )
+    assert b_line.matched_payment_id is None
+
+    # detection in A flags only A's records; B's alerts are untouched
+    in_b = Alert.company_id == two["company_b"].id
+    b_alerts = set(db.scalars(select(Alert.entity_id).where(in_b)))
+    assert b_alerts == {b["copy"]}
+    client.post(f"{API}/detection/runs", headers=headers)
+    scope_session(db, [two["company_b"].id])
+    assert set(db.scalars(select(Alert.entity_id).where(in_b))) == b_alerts
+
+
+def test_roles_are_per_company(client, db: Session, company: Company):
+    other = new_company(db, "Other Company")
+    user = create_user(db, "two-roles@example.com", "password-for-tests")
+    add_member(db, company, user, "analyst")
+    add_member(db, other, user, "viewer")
+    token, _ = create_access_token(user.id)
+    party = {"party_type": "customer", "code": "C9", "name": "Nine"}
+
+    def post(company_id: int) -> int:
+        headers = {"Authorization": f"Bearer {token}", "X-Company-Id": str(company_id)}
+        return client.post(f"{API}/parties", json=party, headers=headers).status_code
+
+    assert post(company.id) == 201
+    assert post(other.id) == 403
+    me = client.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert {c["name"]: c["role"] for c in me["companies"]} == {
+        "Test Company": "analyst",
+        "Other Company": "viewer",
+    }
+
+
+def test_consolidated_view_adds_up_only_the_users_companies(client, db: Session, two):
+    a, b = two["a"], two["b"]
+    both = create_user(db, "both@example.com", "password-for-tests")
+    add_member(db, db.get(Company, int(two["headers_a"]["X-Company-Id"])), both, "viewer")
+    add_member(db, two["company_b"], both, "viewer")
+    third = new_company(db, "Not Mine")  # the user is not a member: never counted
+    assert third.id
+    token, _ = create_access_token(both.id)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    result = client.get(f"{API}/dashboard/consolidated/summary", headers=headers).json()
+    assert float(result["total"]["sales_total"]) == a["sales"] + b["sales"]
+    assert result["total"]["open_flags"] == 2
+    assert sorted(c["company"]["name"] for c in result["companies"]) == [
+        "Other Company", "Test Company",
+    ]  # fmt: skip
+    months = client.get(f"{API}/dashboard/consolidated/monthly", headers=headers).json()
+    assert sum(float(m["sales"]) for m in months["months"]) == a["sales"] + b["sales"]
+    ageing = client.get(f"{API}/dashboard/consolidated/ageing", headers=headers).json()
+    assert sum(row["count"] for row in ageing["receivables"]) == 4
+
+    # a member of A only sees A in the consolidated view
+    only_a = client.get(f"{API}/dashboard/consolidated/summary", headers=two["headers_a"]).json()
+    assert [c["company"]["id"] for c in only_a["companies"]] == [
+        int(two["headers_a"]["X-Company-Id"])
+    ]

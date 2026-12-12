@@ -15,8 +15,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.core.security import create_access_token  # noqa: E402
-from app.db.session import engine, get_db  # noqa: E402
+from app.db.session import engine, get_db, scope_session  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import Company  # noqa: E402
+from app.services.companies import add_member, create_company  # noqa: E402
 from app.services.users import create_user  # noqa: E402
 
 
@@ -24,7 +26,8 @@ from app.services.users import create_user  # noqa: E402
 def db() -> Iterator[Session]:
     """A session whose work is rolled back after the test, even if the test commits.
 
-    Needs PostgreSQL with the migrations applied (`alembic upgrade head`).
+    It connects as the app role, so row-level security applies, as it does for the API.
+    Needs PostgreSQL; the test database is created and migrated by tests/database_setup.py.
     """
     with engine.connect() as connection:
         transaction = connection.begin()
@@ -47,13 +50,28 @@ def client(db: Session) -> Iterator[TestClient]:
         app.dependency_overrides.clear()
 
 
-@pytest.fixture
-def headers_for(db: Session) -> Callable[[str], dict[str, str]]:
-    """Authorization headers for a new user with the given role."""
+def new_company(db: Session, name: str = "Test Company") -> Company:
+    return create_company(db, f"T{uuid4().hex[:8]}", name)
 
-    def make(role: str = "analyst") -> dict[str, str]:
-        user = create_user(db, f"{role}-{uuid4().hex[:8]}@example.com", "password-for-tests", role)
+
+@pytest.fixture
+def company(db: Session) -> Company:
+    """The company existing tests work in. The test's own session is scoped to it."""
+    created = new_company(db)
+    scope_session(db, [created.id])
+    return created
+
+
+@pytest.fixture
+def headers_for(db: Session, company: Company) -> Callable[..., dict[str, str]]:
+    """Authorization and company headers for a new user with the given role in a company
+    (the `company` fixture unless another is given)."""
+
+    def make(role: str = "analyst", in_company: Company | None = None) -> dict[str, str]:
+        target = in_company or company
+        user = create_user(db, f"{role}-{uuid4().hex[:8]}@example.com", "password-for-tests")
+        add_member(db, target, user, role)
         token, _ = create_access_token(user.id)
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "X-Company-Id": str(target.id)}
 
     return make

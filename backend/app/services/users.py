@@ -4,7 +4,6 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.models import User
 
-ROLES = ("admin", "analyst", "viewer")
 MIN_PASSWORD_LENGTH = 12
 
 
@@ -22,10 +21,9 @@ def set_password(user: User, password: str) -> None:
     user.password_hash = hash_password(password)
 
 
-def create_user(db: Session, email: str, password: str, role: str) -> User:
-    if role not in ROLES:
-        raise ValueError(f"role must be one of {', '.join(ROLES)}")
-    user = User(email=normalize_email(email), role=role)
+def create_user(db: Session, email: str, password: str, is_superuser: bool = False) -> User:
+    """A user with no company yet; roles are given per company (services.companies)."""
+    user = User(email=normalize_email(email), is_superuser=is_superuser)
     set_password(user, password)
     db.add(user)
     db.flush()

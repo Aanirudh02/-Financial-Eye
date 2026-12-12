@@ -3,22 +3,22 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 
-from app.api.deps import CurrentUser, DbSession, Today, Writer
+from app.api.deps import CompanyScope, CompanyWriter, DbSession, Today
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
 from app.models import Party
 from app.schemas.dashboard import PartySummary
 from app.schemas.party import PartyCreate, PartyOut, PartyType, PartyUpdate
 from app.services.dashboard import party_summary
 from app.services.normalize import normalize_name
-from app.services.parties import DuplicateCodeError, create_party, update_party
+from app.services.parties import DuplicateCodeError, create_party, get_party, update_party
 
 router = APIRouter(prefix="/parties", tags=["parties"])
 
 SORTABLE = {"name": Party.name_normalized, "code": Party.code, "created_at": Party.created_at}
 
 
-def get_or_404(db: DbSession, party_id: int) -> Party:
-    party = db.get(Party, party_id)
+def get_or_404(db: DbSession, company_id: int, party_id: int) -> Party:
+    party = get_party(db, company_id, party_id)
     if party is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Party not found")
     return party
@@ -27,13 +27,17 @@ def get_or_404(db: DbSession, party_id: int) -> Party:
 @router.get("")
 def list_parties(
     db: DbSession,
-    _: CurrentUser,
+    ctx: CompanyScope,
     paging: Paging,
     type: PartyType | None = None,
     q: Annotated[str | None, Query(max_length=100, description="Name or code contains")] = None,
     sort: str = "name",
 ) -> Page[PartyOut]:
-    statement = select(Party).order_by(order_by(sort, SORTABLE), Party.id)
+    statement = (
+        select(Party)
+        .where(Party.company_id == ctx.company_id)
+        .order_by(order_by(sort, SORTABLE), Party.id)
+    )
     if type:
         statement = statement.where(Party.party_type == type)
     if q and q.strip():
@@ -53,9 +57,9 @@ def list_parties(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create(body: PartyCreate, db: DbSession, _: Writer) -> PartyOut:
+def create(body: PartyCreate, db: DbSession, ctx: CompanyWriter) -> PartyOut:
     try:
-        party = create_party(db, **body.model_dump())
+        party = create_party(db, ctx.company_id, **body.model_dump())
     except DuplicateCodeError as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     db.commit()
@@ -63,21 +67,21 @@ def create(body: PartyCreate, db: DbSession, _: Writer) -> PartyOut:
 
 
 @router.get("/{party_id}")
-def get(party_id: int, db: DbSession, _: CurrentUser) -> PartyOut:
-    return PartyOut.model_validate(get_or_404(db, party_id))
+def get(party_id: int, db: DbSession, ctx: CompanyScope) -> PartyOut:
+    return PartyOut.model_validate(get_or_404(db, ctx.company_id, party_id))
 
 
 @router.patch("/{party_id}")
-def update(party_id: int, body: PartyUpdate, db: DbSession, _: Writer) -> PartyOut:
+def update(party_id: int, body: PartyUpdate, db: DbSession, ctx: CompanyWriter) -> PartyOut:
     changes = body.model_dump(exclude_unset=True)
     if changes.get("name", "") is None:
         raise HTTPException(status_code=422, detail="name cannot be empty")
-    party = update_party(get_or_404(db, party_id), changes)
+    party = update_party(get_or_404(db, ctx.company_id, party_id), changes)
     db.commit()
     return PartyOut.model_validate(party)
 
 
 @router.get("/{party_id}/summary")
-def summary(party_id: int, db: DbSession, _: CurrentUser, today: Today) -> PartySummary:
+def summary(party_id: int, db: DbSession, ctx: CompanyScope, today: Today) -> PartySummary:
     """Totals, balances and open flags for one customer or supplier."""
-    return party_summary(db, get_or_404(db, party_id), today)
+    return party_summary(db, get_or_404(db, ctx.company_id, party_id), today)

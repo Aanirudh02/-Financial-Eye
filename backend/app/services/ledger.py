@@ -28,6 +28,10 @@ def is_overdue(invoice: Invoice, today: date) -> bool:
 
 def allocate(payment: Payment, invoice: Invoice, amount: Decimal) -> None:
     """Apply `amount` of the payment to the invoice. The caller checks it fits the balance."""
-    payment.allocations.append(PaymentAllocation(invoice=invoice, amount=amount))
+    if payment.company_id != invoice.company_id:
+        raise ValueError("a payment can only settle invoices of its own company")
+    payment.allocations.append(
+        PaymentAllocation(company_id=payment.company_id, invoice=invoice, amount=amount)
+    )
     invoice.amount_paid += amount
     invoice.status = settled_status(invoice)

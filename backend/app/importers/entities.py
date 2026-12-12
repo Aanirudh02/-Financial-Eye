@@ -2,6 +2,8 @@
 
 Validation reads the database but writes nothing. Each valid record becomes a `Unit` that
 knows its source rows and how to save itself, so the caller can save all, some, or none.
+Everything happens inside one company: parties and invoices are looked up in it, and every saved
+row belongs to it.
 """
 
 from collections import defaultdict
@@ -51,8 +53,11 @@ class Prepared:
     errors: list[RowError] = field(default_factory=list)
 
 
-def parties_by_code(db: Session) -> dict[str, Party]:
-    return {party.code: party for party in db.scalars(select(Party))}
+def parties_by_code(db: Session, company_id: int) -> dict[str, Party]:
+    return {
+        party.code: party
+        for party in db.scalars(select(Party).where(Party.company_id == company_id))
+    }
 
 
 def find_party(row: Row, parties: dict[str, Party], expected_type: str | None) -> Party | None:
@@ -72,9 +77,9 @@ def find_party(row: Row, parties: dict[str, Party], expected_type: str | None) -
 # ---------- parties ----------
 
 
-def prepare_parties(db: Session, rows: list[SourceRow]) -> Prepared:
+def prepare_parties(db: Session, company_id: int, rows: list[SourceRow]) -> Prepared:
     result = Prepared()
-    existing = set(parties_by_code(db))
+    existing = set(parties_by_code(db, company_id))
     first_row_of: dict[str, int] = {}
     for source in rows:
         row = Row(source)
@@ -97,7 +102,7 @@ def prepare_parties(db: Session, rows: list[SourceRow]) -> Prepared:
             result.errors += row.errors
             continue
         first_row_of[party.code] = row.number
-        result.units.append(Unit([row.number], _save_party(party)))
+        result.units.append(Unit([row.number], _save_party(company_id, party)))
     return result
 
 
@@ -116,9 +121,9 @@ def _party_message(column: str | None, problem: dict) -> str:
     return problem["msg"]
 
 
-def _save_party(party: PartyCreate) -> Callable[[Session, int], None]:
+def _save_party(company_id: int, party: PartyCreate) -> Callable[[Session, int], None]:
     def save(db: Session, batch_id: int) -> None:
-        create_party(db, **party.model_dump())
+        create_party(db, company_id, **party.model_dump())
 
     return save
 
@@ -135,10 +140,10 @@ class _Line:
     discount_pct: Decimal | None
 
 
-def prepare_invoices(db: Session, rows: list[SourceRow]) -> Prepared:
+def prepare_invoices(db: Session, company_id: int, rows: list[SourceRow]) -> Prepared:
     """Consecutive rows with the same type, party, number and date form one invoice."""
     result = Prepared()
-    parties = parties_by_code(db)
+    parties = parties_by_code(db, company_id)
     groups: list[list[SourceRow]] = []
     previous_key = None
     for source in rows:
@@ -152,7 +157,7 @@ def prepare_invoices(db: Session, rows: list[SourceRow]) -> Prepared:
         groups[-1].append(source)
 
     for group in groups:
-        unit = _prepare_invoice(group, parties)
+        unit = _prepare_invoice(company_id, group, parties)
         if isinstance(unit, Unit):
             result.units.append(unit)
         else:
@@ -160,7 +165,9 @@ def prepare_invoices(db: Session, rows: list[SourceRow]) -> Prepared:
     return result
 
 
-def _prepare_invoice(group: list[SourceRow], parties: dict[str, Party]) -> Unit | list[RowError]:
+def _prepare_invoice(
+    company_id: int, group: list[SourceRow], parties: dict[str, Party]
+) -> Unit | list[RowError]:
     first = Row(group[0])
     invoice_type = first.choice("invoice_type", ("sales", "purchase"), INVOICE_TYPE_ALIASES)
     party = find_party(first, parties, PARTY_FOR_INVOICE.get(invoice_type or ""))
@@ -208,6 +215,7 @@ def _prepare_invoice(group: list[SourceRow], parties: dict[str, Party]) -> Unit 
 
     def save(db: Session, batch_id: int) -> None:
         invoice = Invoice(
+            company_id=company_id,
             invoice_type=invoice_type,
             party_id=party.id,
             invoice_number=number,
@@ -222,6 +230,7 @@ def _prepare_invoice(group: list[SourceRow], parties: dict[str, Party]) -> Unit 
             import_batch_id=batch_id,
             items=[
                 InvoiceItem(
+                    company_id=company_id,
                     description=ln.description,
                     item_key=normalize_name(ln.description),
                     quantity=ln.quantity,
@@ -243,11 +252,11 @@ def _prepare_invoice(group: list[SourceRow], parties: dict[str, Party]) -> Unit 
 class _OpenInvoices:
     """Invoices a payment can settle, looked up by party, type and normalised number."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, company_id: int):
         self.by_key: dict[tuple, list[Invoice]] = defaultdict(list)
         statement = (
             select(Invoice)
-            .where(Invoice.status != "cancelled")
+            .where(Invoice.company_id == company_id, Invoice.status != "cancelled")
             .order_by(Invoice.invoice_date, Invoice.id)
         )
         for invoice in db.scalars(statement):
@@ -258,10 +267,10 @@ class _OpenInvoices:
         return self.by_key.get((party.id, invoice_type, normalize_invoice_number(number)), [])
 
 
-def prepare_payments(db: Session, rows: list[SourceRow]) -> Prepared:
+def prepare_payments(db: Session, company_id: int, rows: list[SourceRow]) -> Prepared:
     result = Prepared()
-    parties = parties_by_code(db)
-    invoices = _OpenInvoices(db)
+    parties = parties_by_code(db, company_id)
+    invoices = _OpenInvoices(db, company_id)
     for source in rows:
         row = Row(source)
         direction = row.choice("direction", ("in", "out"))
@@ -302,6 +311,7 @@ def _save_payment(
 ) -> Callable[[Session, int], None]:
     def save(db: Session, batch_id: int) -> None:
         payment = Payment(
+            company_id=party.company_id,
             direction=direction,
             party_id=party.id,
             payment_date=payment_date,
@@ -323,7 +333,7 @@ def _save_payment(
 # ---------- bank transactions ----------
 
 
-def prepare_bank_transactions(db: Session, rows: list[SourceRow]) -> Prepared:
+def prepare_bank_transactions(db: Session, company_id: int, rows: list[SourceRow]) -> Prepared:
     result = Prepared()
     for source in rows:
         row = Row(source)
@@ -337,13 +347,13 @@ def prepare_bank_transactions(db: Session, rows: list[SourceRow]) -> Prepared:
         if row.errors:
             result.errors += row.errors
             continue
-        result.units.append(Unit([row.number], _save_bank_transaction(values)))
+        result.units.append(Unit([row.number], _save_bank_transaction(company_id, values)))
     return result
 
 
-def _save_bank_transaction(values: dict) -> Callable[[Session, int], None]:
+def _save_bank_transaction(company_id: int, values: dict) -> Callable[[Session, int], None]:
     def save(db: Session, batch_id: int) -> None:
-        db.add(BankTransaction(**values, import_batch_id=batch_id))
+        db.add(BankTransaction(**values, company_id=company_id, import_batch_id=batch_id))
 
     return save
 

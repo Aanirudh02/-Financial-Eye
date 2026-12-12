@@ -1,0 +1,139 @@
+"""Migrations on a separate, throwaway database: 0003 moves existing data into Demo Company
+without changing any total, can be undone, and leaves the schema matching the models."""
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
+
+from alembic import command
+from app.db.base import Base
+
+BACKEND = Path(__file__).resolve().parents[1]
+COMPANY_TABLES = [
+    "parties", "import_batches", "detection_runs", "invoices", "invoice_items", "payments",
+    "payment_allocations", "bank_transactions", "alerts", "alert_signals", "alert_notes",
+]  # fmt: skip
+
+# data as the single-company schema (0002) stored it
+OLD_DATA = """
+INSERT INTO users (id, email, password_hash, role, is_active) OVERRIDING SYSTEM VALUE VALUES
+    (1, 'admin@example.com', 'x', 'admin', true),
+    (2, 'viewer@example.com', 'x', 'viewer', true);
+INSERT INTO parties (id, party_type, code, name, name_normalized) OVERRIDING SYSTEM VALUE VALUES
+    (1, 'customer', 'C001', 'Acme', 'acme');
+INSERT INTO import_batches (id, file_name, file_sha256, entity_type, status, rows_total,
+    rows_imported, rows_failed, errors, uploaded_by) OVERRIDING SYSTEM VALUE VALUES
+    (1, 'i.csv', 'abc', 'invoices', 'completed', 2, 2, 0, '[]', 1);
+INSERT INTO invoices (id, invoice_type, party_id, invoice_number, invoice_number_normalized,
+    invoice_date, due_date, tax_pct, subtotal, discount_amount, tax_amount, total, amount_paid,
+    status, import_batch_id) OVERRIDING SYSTEM VALUE VALUES
+    (1, 'sales', 1, 'A-1', 'a1', '2026-01-01', '2026-01-31', 18, 100, 0, 18, 118, 118, 'paid', 1),
+    (2, 'sales', 1, 'A-1', 'a1', '2026-01-02', '2026-02-01', 18, 100, 0, 18, 118, 0, 'unpaid', 1);
+INSERT INTO invoice_items (invoice_id, description, item_key, quantity, unit_price,
+    discount_pct, line_total) VALUES
+    (1, 'Wire', 'wire', 1, 100, 0, 100), (2, 'Wire', 'wire', 1, 100, 0, 100);
+INSERT INTO payments (id, direction, party_id, payment_date, amount, method, external_reference)
+    OVERRIDING SYSTEM VALUE VALUES (1, 'in', 1, '2026-01-10', 118, 'bank', 'UTR1');
+INSERT INTO payment_allocations (payment_id, invoice_id, amount) VALUES (1, 1, 118);
+INSERT INTO bank_transactions (txn_date, external_reference, amount, direction,
+    matched_payment_id) VALUES ('2026-01-11', 'UTR1', 118, 'in', 1);
+INSERT INTO detection_runs (id, status, params, records_scored, alerts_raised)
+    OVERRIDING SYSTEM VALUE VALUES (1, 'done', '{}', 3, 1);
+INSERT INTO alerts (id, entity_type, entity_id, risk_score, risk_level, status, last_run_id,
+    is_active) OVERRIDING SYSTEM VALUE VALUES (1, 'invoice', 2, 85, 'high', 'dismissed', 1, true);
+INSERT INTO alert_signals (alert_id, code, source, points, message, evidence) VALUES
+    (1, 'DUP_INVOICE_EXACT', 'rule', 85, 'Same as SI-000001', '{"related": ["SI-000001"]}');
+INSERT INTO alert_notes (alert_id, user_id, note) VALUES (1, 1, 'checked');
+"""
+TOTALS = """
+SELECT (SELECT sum(total) FROM invoices), (SELECT sum(amount) FROM payments),
+       (SELECT count(*) FROM alerts), (SELECT count(*) FROM alert_notes)
+"""
+
+
+@pytest.fixture(scope="module")
+def engine() -> Iterator[Engine]:
+    owner = make_url(os.environ["MIGRATION_DATABASE_URL"])
+    name = "financial_eye_migration_test"
+    admin = create_engine(owner.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        connection.execute(text(f'CREATE DATABASE "{name}"'))
+    migrated = create_engine(owner.set(database=name), poolclass=NullPool)
+    try:
+        yield migrated
+    finally:
+        migrated.dispose()
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+def migrate(engine: Engine, action: str, revision: str) -> None:
+    config = Config(str(BACKEND / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND / "alembic"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        getattr(command, action)(config, revision)
+
+
+def test_existing_data_moves_to_demo_company(engine: Engine):
+    migrate(engine, "upgrade", "0002")
+    with engine.begin() as connection:
+        connection.execute(text(OLD_DATA))
+        before = connection.execute(text(TOTALS)).one()
+
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        demo = connection.execute(text("SELECT id, name FROM companies")).all()
+        assert [name for _, name in demo] == ["Demo Company"]
+        demo_id = demo[0][0]
+        for table in COMPANY_TABLES:
+            ids = connection.scalars(text(f"SELECT DISTINCT company_id FROM {table}")).all()
+            assert ids == [demo_id], table
+        assert connection.execute(text(TOTALS)).one() == before
+        members = connection.execute(text(
+            "SELECT u.email, m.role, u.is_superuser FROM company_members m "
+            "JOIN users u ON u.id = m.user_id ORDER BY u.email"
+        )).all()  # fmt: skip
+        assert members == [("admin@example.com", "admin", True),
+                           ("viewer@example.com", "viewer", False)]  # fmt: skip
+        assert connection.scalar(text("SELECT count(*) FROM company_settings")) == 1
+        protected = connection.execute(text(
+            "SELECT relname FROM pg_class WHERE relrowsecurity AND relforcerowsecurity"
+        )).scalars().all()  # fmt: skip
+        assert set(COMPANY_TABLES) | {"company_settings"} <= set(protected)
+
+    # and back: the old shape, with the roles restored
+    migrate(engine, "downgrade", "0002")
+    with engine.connect() as connection:
+        assert connection.execute(text(TOTALS)).one() == before
+        roles = connection.execute(text("SELECT email, role FROM users ORDER BY email")).all()
+        assert roles == [("admin@example.com", "admin"), ("viewer@example.com", "viewer")]
+        assert connection.scalar(text(
+            "SELECT count(*) FROM information_schema.columns WHERE column_name = 'company_id'"
+        )) == 0  # fmt: skip
+    migrate(engine, "upgrade", "head")
+
+
+def test_schema_matches_the_models(engine: Engine):
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        differences = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+    assert differences == []
+
+
+def test_a_fresh_database_gets_no_company(engine: Engine):
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM companies")) == 0

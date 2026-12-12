@@ -5,10 +5,11 @@ from datetime import timedelta
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Invoice, Party, Payment
+from app.models import Invoice, Payment
 from app.schemas.finance import DuplicateWarning, PaymentCreate
 from app.services.ledger import allocate, balance
 from app.services.normalize import normalize_reference
+from app.services.parties import get_party
 
 PARTY_FOR_DIRECTION = {"in": "customer", "out": "supplier"}
 INVOICE_FOR_DIRECTION = {"in": "sales", "out": "purchase"}
@@ -20,8 +21,8 @@ class PaymentError(Exception):
     """The request cannot be applied; the message says why (HTTP 422)."""
 
 
-def create_payment(db: Session, data: PaymentCreate) -> Payment:
-    party = db.get(Party, data.party_id)
+def create_payment(db: Session, company_id: int, data: PaymentCreate) -> Payment:
+    party = get_party(db, company_id, data.party_id)
     if party is None:
         raise PaymentError(f"party {data.party_id} does not exist")
     expected = PARTY_FOR_DIRECTION[data.direction]
@@ -36,7 +37,10 @@ def create_payment(db: Session, data: PaymentCreate) -> Payment:
         invoice.id: invoice
         for invoice in db.scalars(
             select(Invoice)
-            .where(Invoice.id.in_([a.invoice_id for a in wanted]))
+            .where(
+                Invoice.company_id == company_id,
+                Invoice.id.in_([a.invoice_id for a in wanted]),
+            )
             .order_by(Invoice.id)
             .with_for_update()
         )
@@ -59,6 +63,7 @@ def create_payment(db: Session, data: PaymentCreate) -> Payment:
             )
 
     payment = Payment(
+        company_id=company_id,
         direction=data.direction,
         party_id=party.id,
         payment_date=data.payment_date,
@@ -92,7 +97,12 @@ def duplicate_warnings(db: Session, payment: Payment) -> list[DuplicateWarning]:
         )
     others = db.scalars(
         select(Payment)
-        .where(Payment.id != payment.id, Payment.amount == payment.amount, or_(*conditions))
+        .where(
+            Payment.company_id == payment.company_id,
+            Payment.id != payment.id,
+            Payment.amount == payment.amount,
+            or_(*conditions),
+        )
         .order_by(Payment.payment_date, Payment.id)
         .limit(MAX_WARNINGS)
     )

@@ -18,17 +18,23 @@ from app.services.normalize import normalize_reference
 
 DAYS_BEFORE_PAYMENT = 2
 DAYS_AFTER_PAYMENT = 5
-# any fixed number: makes concurrent auto-match runs wait for each other
+# any fixed number: with the company id, makes concurrent auto-match runs of one company wait
 AUTO_MATCH_LOCK = 4_817_001
 
 
-def auto_match(db: Session) -> tuple[int, int]:
+def auto_match(db: Session, company_id: int) -> tuple[int, int]:
     """Returns (lines matched now, lines still unmatched). The caller commits."""
-    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": AUTO_MATCH_LOCK})
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key, CAST(:company AS integer))"),
+        {"key": AUTO_MATCH_LOCK, "company": company_id},
+    )
     lines = list(
         db.scalars(
             select(BankTransaction)
-            .where(BankTransaction.matched_payment_id.is_(None))
+            .where(
+                BankTransaction.company_id == company_id,
+                BankTransaction.matched_payment_id.is_(None),
+            )
             .order_by(BankTransaction.txn_date, BankTransaction.id)
         )
     )
@@ -36,12 +42,14 @@ def auto_match(db: Session) -> tuple[int, int]:
         return 0, 0
 
     taken = select(BankTransaction.matched_payment_id).where(
-        BankTransaction.matched_payment_id.is_not(None)
+        BankTransaction.company_id == company_id,
+        BankTransaction.matched_payment_id.is_not(None),
     )
     first = min(line.txn_date for line in lines) - timedelta(days=DAYS_AFTER_PAYMENT)
     last = max(line.txn_date for line in lines) + timedelta(days=DAYS_BEFORE_PAYMENT)
     payments = db.scalars(
         select(Payment).where(
+            Payment.company_id == company_id,
             Payment.method != "cash",
             Payment.payment_date.between(first, last),
             Payment.id.not_in(taken),

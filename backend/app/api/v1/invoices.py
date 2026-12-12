@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import CurrentUser, DbSession, Today, Writer
+from app.api.deps import CompanyScope, CompanyWriter, DbSession, Today
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
 from app.models import Invoice, Payment, PaymentAllocation
 from app.schemas.finance import (
@@ -28,7 +28,7 @@ from app.services.invoices import (
     cancel_invoice,
     create_invoice,
     duplicate_warnings,
-    lock_invoice,
+    get_invoice,
     replace_invoice,
 )
 from app.services.ledger import OPEN_STATUSES, balance, is_overdue
@@ -69,7 +69,10 @@ def detail_of(db: DbSession, invoice: Invoice, today: date) -> InvoiceOut:
     allocations = db.execute(
         select(PaymentAllocation, Payment)
         .join(Payment, Payment.id == PaymentAllocation.payment_id)
-        .where(PaymentAllocation.invoice_id == invoice.id)
+        .where(
+            PaymentAllocation.company_id == invoice.company_id,
+            PaymentAllocation.invoice_id == invoice.id,
+        )
         .order_by(Payment.payment_date, Payment.id)
     )
     return InvoiceOut(
@@ -92,8 +95,8 @@ def detail_of(db: DbSession, invoice: Invoice, today: date) -> InvoiceOut:
     )
 
 
-def get_or_404(db: DbSession, invoice_id: int, lock: bool = False) -> Invoice:
-    invoice = lock_invoice(db, invoice_id) if lock else db.get(Invoice, invoice_id)
+def get_or_404(db: DbSession, company_id: int, invoice_id: int, lock: bool = False) -> Invoice:
+    invoice = get_invoice(db, company_id, invoice_id, lock=lock)
     if invoice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found")
     return invoice
@@ -107,7 +110,7 @@ def _http_error(error: Exception) -> HTTPException:
 @router.get("")
 def list_invoices(
     db: DbSession,
-    _: CurrentUser,
+    ctx: CompanyScope,
     paging: Paging,
     today: Today,
     type: InvoiceType | None = None,
@@ -121,6 +124,7 @@ def list_invoices(
 ) -> Page[InvoiceSummary]:
     statement = (
         select(Invoice)
+        .where(Invoice.company_id == ctx.company_id)
         .options(selectinload(Invoice.party))
         .order_by(order_by(sort, SORTABLE), Invoice.id.desc())
     )
@@ -157,9 +161,9 @@ def list_invoices(
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create(body: InvoiceCreate, db: DbSession, _: Writer, today: Today) -> InvoiceSaved:
+def create(body: InvoiceCreate, db: DbSession, ctx: CompanyWriter, today: Today) -> InvoiceSaved:
     try:
-        invoice = create_invoice(db, body)
+        invoice = create_invoice(db, ctx.company_id, body)
     except InvoiceError as error:
         raise _http_error(error) from error
     warnings = duplicate_warnings(db, invoice)
@@ -168,15 +172,15 @@ def create(body: InvoiceCreate, db: DbSession, _: Writer, today: Today) -> Invoi
 
 
 @router.get("/{invoice_id}")
-def get(invoice_id: int, db: DbSession, _: CurrentUser, today: Today) -> InvoiceOut:
-    return detail_of(db, get_or_404(db, invoice_id), today)
+def get(invoice_id: int, db: DbSession, ctx: CompanyScope, today: Today) -> InvoiceOut:
+    return detail_of(db, get_or_404(db, ctx.company_id, invoice_id), today)
 
 
 @router.put("/{invoice_id}")
 def replace(
-    invoice_id: int, body: InvoiceUpdate, db: DbSession, _: Writer, today: Today
+    invoice_id: int, body: InvoiceUpdate, db: DbSession, ctx: CompanyWriter, today: Today
 ) -> InvoiceSaved:
-    invoice = get_or_404(db, invoice_id, lock=True)
+    invoice = get_or_404(db, ctx.company_id, invoice_id, lock=True)
     try:
         replace_invoice(db, invoice, body)
     except (InvoiceError, InvoiceConflict) as error:
@@ -187,8 +191,8 @@ def replace(
 
 
 @router.post("/{invoice_id}/cancel")
-def cancel(invoice_id: int, db: DbSession, _: Writer, today: Today) -> InvoiceOut:
-    invoice = get_or_404(db, invoice_id, lock=True)
+def cancel(invoice_id: int, db: DbSession, ctx: CompanyWriter, today: Today) -> InvoiceOut:
+    invoice = get_or_404(db, ctx.company_id, invoice_id, lock=True)
     try:
         cancel_invoice(invoice)
     except InvoiceConflict as error:

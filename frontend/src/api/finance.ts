@@ -265,3 +265,16 @@ export const getAgeing = () =>
 export const getTopParties = (type: PartyType, range: DateRange) =>
   apiGet<TopParty[]>('/dashboard/top-parties', { type, limit: 5, ...range })
 export const getPartySummary = (id: number) => apiGet<PartySummary>(`/parties/${id}/summary`)
+
+// ---------- consolidated: every company the user belongs to, added up ----------
+
+export const getConsolidatedSummary = (range: DateRange) =>
+  apiGet<import('./companies').ConsolidatedSummary>('/dashboard/consolidated/summary', {
+    ...range,
+  })
+export const getConsolidatedMonthly = (range: DateRange) =>
+  apiGet<{ months: MonthFigures[] }>('/dashboard/consolidated/monthly', { ...range })
+export const getConsolidatedAgeing = () =>
+  apiGet<{ as_of: string; receivables: AgeingRow[]; payables: AgeingRow[] }>(
+    '/dashboard/consolidated/ageing',
+  )

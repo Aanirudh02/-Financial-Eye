@@ -13,6 +13,7 @@ from app.schemas.finance import DuplicateWarning, InvoiceCreate, InvoiceFields, 
 from app.services.invoice_math import MAX_MONEY, InvoiceAmounts, LineInput, compute_amounts
 from app.services.ledger import settled_status
 from app.services.normalize import normalize_invoice_number, normalize_name
+from app.services.parties import get_party
 
 PARTY_FOR_INVOICE = {"sales": "customer", "purchase": "supplier"}
 NEAR_DUPLICATE_DAYS = 7
@@ -27,8 +28,8 @@ class InvoiceConflict(Exception):
     """The invoice's current state forbids the change (HTTP 409)."""
 
 
-def _check_party(db: Session, party_id: int, invoice_type: str) -> Party:
-    party = db.get(Party, party_id)
+def _check_party(db: Session, company_id: int, party_id: int, invoice_type: str) -> Party:
+    party = get_party(db, company_id, party_id)
     if party is None:
         raise InvoiceError(f"party {party_id} does not exist")
     expected = PARTY_FOR_INVOICE[invoice_type]
@@ -62,6 +63,7 @@ def _apply(invoice: Invoice, data: InvoiceFields, amounts: InvoiceAmounts) -> No
     invoice.total = amounts.total
     invoice.items = [
         InvoiceItem(
+            company_id=invoice.company_id,
             description=line.description,
             item_key=normalize_name(line.description),
             quantity=line.quantity,
@@ -79,6 +81,7 @@ def duplicate_warnings(db: Session, invoice: Invoice) -> list[DuplicateWarning]:
     Duplicates are allowed (they must exist to be investigated), so these only warn.
     """
     others = select(Invoice).where(
+        Invoice.company_id == invoice.company_id,
         Invoice.id != invoice.id,
         Invoice.party_id == invoice.party_id,
         Invoice.invoice_type == invoice.invoice_type,
@@ -122,9 +125,11 @@ def duplicate_warnings(db: Session, invoice: Invoice) -> list[DuplicateWarning]:
     return warnings[:MAX_WARNINGS]
 
 
-def create_invoice(db: Session, data: InvoiceCreate) -> Invoice:
-    _check_party(db, data.party_id, data.invoice_type)
-    invoice = Invoice(invoice_type=data.invoice_type, amount_paid=0, status="unpaid")
+def create_invoice(db: Session, company_id: int, data: InvoiceCreate) -> Invoice:
+    _check_party(db, company_id, data.party_id, data.invoice_type)
+    invoice = Invoice(
+        company_id=company_id, invoice_type=data.invoice_type, amount_paid=0, status="unpaid"
+    )
     _apply(invoice, data, _amounts(data))
     db.add(invoice)
     db.flush()
@@ -132,20 +137,22 @@ def create_invoice(db: Session, data: InvoiceCreate) -> Invoice:
     return invoice
 
 
-def lock_invoice(db: Session, invoice_id: int) -> Invoice | None:
-    """Row lock, so a payment allocated at the same moment cannot race an edit or a cancel."""
-    return db.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())
+def get_invoice(db: Session, company_id: int, invoice_id: int, lock: bool = False):
+    """The company's invoice, or None. `lock` takes a row lock, so a payment allocated at the
+    same moment cannot race an edit or a cancel."""
+    statement = select(Invoice).where(Invoice.company_id == company_id, Invoice.id == invoice_id)
+    return db.scalar(statement.with_for_update() if lock else statement)
 
 
 def replace_invoice(db: Session, invoice: Invoice, data: InvoiceUpdate) -> Invoice:
-    """`invoice` must be locked with `lock_invoice`."""
+    """`invoice` must be locked (`get_invoice(..., lock=True)`)."""
     # every check comes before any change, so a refused edit leaves the session untouched
     if invoice.status == "cancelled":
         raise InvoiceConflict("a cancelled invoice cannot be edited")
     if data.party_id != invoice.party_id:
         if invoice.amount_paid > 0:
             raise InvoiceConflict("the party cannot change once payments are allocated")
-        _check_party(db, data.party_id, invoice.invoice_type)
+        _check_party(db, invoice.company_id, data.party_id, invoice.invoice_type)
     amounts = _amounts(data)
     if amounts.total < invoice.amount_paid:
         raise InvoiceConflict(

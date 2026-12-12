@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from sqlalchemy import or_, select
 
-from app.api.deps import CurrentUser, DbSession, Writer
+from app.api.deps import CompanyScope, CompanyWriter, DbSession
 from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
 from app.models import BankTransaction, Payment
 from app.schemas.finance import AutoMatchResult, BankTransactionOut, Direction, RecordRef
@@ -18,7 +18,7 @@ SORTABLE = {"txn_date": BankTransaction.txn_date, "amount": BankTransaction.amou
 @router.get("")
 def list_bank_transactions(
     db: DbSession,
-    _: CurrentUser,
+    ctx: CompanyScope,
     paging: Paging,
     matched: bool | None = None,
     direction: Direction | None = None,
@@ -27,8 +27,10 @@ def list_bank_transactions(
     date_to: date | None = None,
     sort: str = "-txn_date",
 ) -> Page[BankTransactionOut]:
-    statement = select(BankTransaction).order_by(
-        order_by(sort, SORTABLE), BankTransaction.id.desc()
+    statement = (
+        select(BankTransaction)
+        .where(BankTransaction.company_id == ctx.company_id)
+        .order_by(order_by(sort, SORTABLE), BankTransaction.id.desc())
     )
     if matched is True:
         statement = statement.where(BankTransaction.matched_payment_id.is_not(None))
@@ -52,7 +54,11 @@ def list_bank_transactions(
     rows, total = paginate(db, statement, paging)
     payment_ids = [row.matched_payment_id for row in rows if row.matched_payment_id]
     codes = dict(
-        db.execute(select(Payment.id, Payment.ref_code).where(Payment.id.in_(payment_ids))).all()
+        db.execute(
+            select(Payment.id, Payment.ref_code).where(
+                Payment.company_id == ctx.company_id, Payment.id.in_(payment_ids)
+            )
+        ).all()
     )
     return Page(
         items=[
@@ -79,7 +85,7 @@ def list_bank_transactions(
 
 
 @router.post("/auto-match")
-def run_auto_match(db: DbSession, _: Writer) -> AutoMatchResult:
-    matched, unmatched = auto_match(db)
+def run_auto_match(db: DbSession, ctx: CompanyWriter) -> AutoMatchResult:
+    matched, unmatched = auto_match(db, ctx.company_id)
     db.commit()
     return AutoMatchResult(matched=matched, still_unmatched=unmatched)

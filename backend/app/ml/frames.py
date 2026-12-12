@@ -1,7 +1,8 @@
 """Load the records detection looks at into pandas.
 
 Amounts are kept twice: as whole paise (exact, for "same amount" comparisons) and as floats (for
-statistics). Cancelled invoices are left out: they no longer count anywhere.
+statistics). Cancelled invoices are left out: they no longer count anywhere. Only one company's
+records are loaded: baselines and models never mix companies.
 """
 
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ def _paise(series: pd.Series) -> pd.Series:
     return series.map(lambda value: int(value * 100)).astype("int64")
 
 
-def load(db: Session) -> Frames:
+def load(db: Session, company_id: int) -> Frames:
     invoices = pd.DataFrame(
         db.execute(
             select(
@@ -44,7 +45,7 @@ def load(db: Session) -> Frames:
                 Invoice.total,
             )
             .join(Party, Party.id == Invoice.party_id)
-            .where(Invoice.status != "cancelled")
+            .where(Invoice.company_id == company_id, Invoice.status != "cancelled")
             .order_by(Invoice.invoice_date, Invoice.id)
         ).all(),
         columns=[
@@ -62,7 +63,11 @@ def load(db: Session) -> Frames:
                 InvoiceItem.unit_price,
             )
             .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
-            .where(Invoice.status != "cancelled")
+            .where(
+                InvoiceItem.company_id == company_id,
+                Invoice.company_id == company_id,
+                Invoice.status != "cancelled",
+            )
             .order_by(Invoice.invoice_date, Invoice.id, InvoiceItem.id)
         ).all(),
         columns=["invoice_id", "description", "item_key", "unit_price"],
@@ -82,6 +87,7 @@ def load(db: Session) -> Frames:
                 Payment.external_reference,
             )
             .join(Party, Party.id == Payment.party_id)
+            .where(Payment.company_id == company_id)
             .order_by(Payment.payment_date, Payment.id)
         ).all(),
         columns=[
