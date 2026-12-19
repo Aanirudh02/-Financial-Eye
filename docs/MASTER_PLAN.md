@@ -5,9 +5,9 @@
 > | Decision | Was | Now |
 > |---|---|---|
 > | Tenancy | One organisation | Many companies in one app; `company_id` on every company table, PostgreSQL row-level security, per-company roles |
-> | XGBoost | Postponed | Planned in Phase 9, trained only when a company has enough reviewed alerts |
-> | SHAP | Not planned | XGBoost's built-in SHAP values; no `shap` library |
-> | Risk score | Strongest signal + 10 per extra | Kept until an evaluated aggregation method beats it (Phase 9) |
+> | XGBoost | Postponed | Evaluated in Phase 9 and not used: logistic regression on reviewed alerts did at least as well |
+> | SHAP | Not planned | Exact SHAP values of the linear model (Phase 9); no `shap` library |
+> | Risk score | Strongest signal + 10 per extra | Replaced in Phase 9 by measured signal weights combined as independent reasons |
 > | File storage | Uploads parsed and discarded | Same for imports; investigation attachments stored in PostgreSQL with strict limits |
 > | Forecasting | Not planned | Phase 10, simple methods chosen by backtest |
 >

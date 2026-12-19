@@ -257,6 +257,13 @@ Methods, chosen per series by backtest error (mean absolute error over the last 
 
 ## 6. ML training and evaluation strategy (Phase 9)
 
+> **As built (19 December 2026).** Results and reasons are in [ML_PIPELINE.md](ML_PIPELINE.md), sections 2.2, 4, 6.1 and 8. Differences from the plan below:
+> - **XGBoost is not used.** It did not beat scikit-learn's gradient boosting on validation, and neither beat logistic regression, so the learned ranking is logistic regression with exact linear SHAP values. No new dependency.
+> - **Local Outlier Factor** was evaluated and is not used. The statistical detector was added.
+> - The score combines signals as a noisy OR of measured weights. Credit for a real case is shared between its signals; counting it in full for each made the learned weights worse than the standard ones on both seeds.
+> - `ml_models` has no `artifact` column (a model is a few numbers in `params`) and no `name`; the kinds are `isolation_forest`, `statistical`, `aggregator` and `supervised`. It also has `created_by`, `activated_at` and `activated_by`. `detection_runs.model_versions` records what a run used.
+> - An older candidate is retired when a newer one is learned.
+
 The existing 9 rules and Isolation Forest stay. New detectors are added only if the evaluation shows they help.
 
 ### 6.1 Data

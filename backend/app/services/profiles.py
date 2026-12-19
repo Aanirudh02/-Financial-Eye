@@ -12,6 +12,7 @@ from statistics import median
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ml.scoring import LEARNED
 from app.models import (
     Alert,
     AlertSignal,
@@ -217,6 +218,7 @@ def _alerts(db: Session, party: Party) -> AlertCounts:
             .where(
                 AlertSignal.company_id == party.company_id,
                 AlertSignal.alert_id.in_([a.id for a in active]),
+                AlertSignal.code != LEARNED,  # a ranking, not a reason
             )
             .distinct()
         ):

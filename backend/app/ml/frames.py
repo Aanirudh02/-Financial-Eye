@@ -5,10 +5,12 @@ statistics). Cancelled invoices are left out: they no longer count anywhere. Onl
 records are loaded: baselines and models never mix companies.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
+from datetime import date
 
 import pandas as pd
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import CompanySettings, Invoice, InvoiceItem, Party, Payment, PaymentAllocation
@@ -25,11 +27,42 @@ class Frames:
     approval_limits: dict[str, float] = field(default_factory=dict)
 
 
+def as_of(frames: Frames, day: date | pd.Timestamp) -> Frames:
+    """The books as they stood at the end of `day`: no later invoice, payment or settlement, and
+    only the parties already traded with. Rules look both ways in time (a burst flags its first
+    records too), so a record's signals are free of hindsight only when computed on such a view.
+
+    A company's approval limits have no history and are taken as they are."""
+    end = pd.Timestamp(day)
+    invoices, items, payments, parties = (
+        frames.invoices, frames.items, frames.payments, frames.parties,
+    )  # fmt: skip
+    if not invoices.empty:
+        invoices = invoices[invoices["invoice_date"] <= end].reset_index(drop=True)
+        if "settled_date" in invoices:
+            settled = invoices["settled_date"]
+            invoices["settled_date"] = settled.where(settled <= end)
+    if not items.empty:
+        items = items[items["invoice_date"] <= end].reset_index(drop=True)
+    if not payments.empty:
+        payments = payments[payments["payment_date"] <= end].reset_index(drop=True)
+    if not parties.empty:
+        known: set[int] = set()
+        for frame in (invoices, payments):
+            if not frame.empty:
+                known |= set(frame["party_id"])
+        parties = parties[parties["id"].isin(known)].reset_index(drop=True)
+    return Frames(invoices, items, payments, parties, frames.approval_limits)
+
+
 def _paise(series: pd.Series) -> pd.Series:
     return series.map(lambda value: int(value * 100)).astype("int64")
 
 
-def load(db: Session, company_id: int) -> Frames:
+def load(db: Session, company_id: int, cancelled: Collection[int] = ()) -> Frames:
+    """The company's books. Cancelled invoices are left out, except those named in
+    `cancelled`: training needs the duplicates that a reviewer confirmed and then cancelled."""
+    kept = or_(Invoice.status != "cancelled", Invoice.id.in_(cancelled))
     invoices = pd.DataFrame(
         db.execute(
             select(
@@ -49,7 +82,7 @@ def load(db: Session, company_id: int) -> Frames:
                 Invoice.created_by,
             )
             .join(Party, Party.id == Invoice.party_id)
-            .where(Invoice.company_id == company_id, Invoice.status != "cancelled")
+            .where(Invoice.company_id == company_id, kept)
             .order_by(Invoice.invoice_date, Invoice.id)
         ).all(),
         columns=[
@@ -71,7 +104,7 @@ def load(db: Session, company_id: int) -> Frames:
             .where(
                 InvoiceItem.company_id == company_id,
                 Invoice.company_id == company_id,
-                Invoice.status != "cancelled",
+                kept,
             )
             .order_by(Invoice.invoice_date, Invoice.id, InvoiceItem.id)
         ).all(),

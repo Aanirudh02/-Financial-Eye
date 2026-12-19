@@ -183,27 +183,35 @@ def frequency_bursts(frames: Frames, params: RuleParams) -> Iterator[Signal]:
 
 
 def new_party_large(frames: Frames, params: RuleParams) -> Iterator[Signal]:
-    """A party with almost no history and a total above most invoices of its type."""
+    """A party with almost no history and a total above most earlier invoices of its type."""
     invoices = frames.invoices
     if invoices.empty:
         return
     data_start = invoices["invoice_date"].min()
     grace_end = data_start + pd.Timedelta(days=params.new_party_grace_days)
     for invoice_type, of_type in invoices.groupby("invoice_type", sort=False):
-        cutoff = float(np.percentile(of_type["total"], params.new_party_percentile))
+        all_totals = of_type["total"].to_numpy()
+        all_dates = of_type["invoice_date"].to_numpy()
         for _, group in of_type.groupby("party_id", sort=False):
             if group["invoice_date"].iloc[0] <= grace_end:
                 continue  # already trading when the data starts: not new
             dates = group["invoice_date"].to_numpy()
             for i, row in enumerate(group.itertuples()):
                 earlier = int((dates < dates[i]).sum())
-                if earlier > params.new_party_max_history or row.total <= cutoff:
+                if earlier > params.new_party_max_history:
+                    continue
+                # only invoices dated before this one: a later month must not change the verdict
+                before = all_totals[all_dates < dates[i]]
+                if len(before) < params.new_party_min_reference:
+                    continue
+                cutoff = float(np.percentile(before, params.new_party_percentile))
+                if row.total <= cutoff:
                     continue
                 party = "customer" if invoice_type == "sales" else "supplier"
                 yield Signal(
                     "invoice", int(row.id), "NEW_PARTY_LARGE", "rule", POINTS["NEW_PARTY_LARGE"],
                     f"New {party} ({earlier} earlier invoices) with a total of {money(row.total)}, "
-                    f"above {params.new_party_percentile:.0f}% of {invoice_type} invoices "
+                    f"above {params.new_party_percentile:.0f}% of earlier {invoice_type} invoices "
                     f"({money(cutoff)})",
                     {"total": row.total, "earlier_invoices": earlier,
                      "percentile_value": round(cutoff, 2),

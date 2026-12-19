@@ -6,6 +6,7 @@ isolation check here makes `test_every_route_is_covered` fail.
 
 import re
 from contextlib import nullcontext
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.routing import APIRoute
@@ -17,7 +18,7 @@ from app.api.deps import get_all_companies, get_company, session_factory
 from app.core.security import create_access_token
 from app.db.session import scope_session
 from app.main import app
-from app.models import Alert, BankTransaction, Company
+from app.models import Alert, BankTransaction, Company, DetectionRun, MlModel
 from app.services.companies import add_member
 from app.services.users import create_user
 from tests.conftest import new_company
@@ -89,6 +90,13 @@ WRITES = {
 }
 # company settings: checked in test_settings_belong_to_one_company
 SETTINGS = {("GET", "/settings/approval-limits"), ("PUT", "/settings/approval-limits")}
+# detection models: checked in test_models_belong_to_one_company
+MODELS = {
+    ("GET", "/detection/models"),
+    ("POST", "/detection/models/train"),
+    ("POST", "/detection/models/{model_id}/activate"),
+    ("POST", "/detection/models/{model_id}/switch-off"),
+}
 # the assistant: checked in test_the_assistant_sees_only_its_company
 ASSISTANT = {("GET", "/assistant/status"), ("POST", "/assistant/ask")}
 # same for every company
@@ -141,7 +149,7 @@ def test_every_route_is_covered():
         else:
             other.add((method, path))
     assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
-    covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | ASSISTANT | set(SHARED)
+    covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | MODELS | ASSISTANT | set(SHARED)
     assert company_routes == covered, (
         f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
     )
@@ -437,6 +445,50 @@ def test_settings_belong_to_one_company(client, db: Session, two, headers_for):
         client.get(f"{API}/settings/approval-limits", headers=admin_a).json()["purchase"]
         == "5000.00"
     )
+
+
+def test_models_belong_to_one_company(client, db: Session, two, headers_for):
+    """Versions, weights, closed cases and switching stay inside a company, for its admin too."""
+    company_b = two["company_b"]
+    admin_a, admin_b = headers_for("admin"), headers_for("admin", in_company=company_b)
+    models = f"{API}/detection/models"
+    # B closes its case and has a learned model it used before
+    client.patch(f"{API}/alerts/{two['b']['alert']}", headers=two["headers_b"],
+                 json={"status": "resolved", "outcome": "duplicate_entry"})  # fmt: skip
+    scope_session(db, [company_b.id])
+    b_model = MlModel(company_id=company_b.id, kind="supervised", version=1, status="retired",
+                      params={}, features=[], metrics={}, code_version="x",
+                      activated_at=datetime.now(UTC))  # fmt: skip
+    db.add(b_model)
+    db.flush()
+    b_id = b_model.id
+    db.commit()
+
+    a, b = (client.get(models, headers=h).json() for h in (two["headers_a"], two["headers_b"]))
+    assert a["cases"]["closed"] == 0 and b["cases"]["closed"] == 1
+    assert all(w["closed"] == 0 for w in a["weights"])
+    assert not {v["id"] for v in a["versions"]} & {v["id"] for v in b["versions"]}
+    assert [v["kind"] for v in a["versions"]].count("supervised") == 0
+
+    # B's versions do not exist for A's admin, and nothing about them changed
+    for version in b["versions"]:
+        for action in ("activate", "switch-off"):
+            url = f"{models}/{version['id']}/{action}"
+            assert client.post(url, headers=admin_a).status_code == 404
+    across = {**admin_b, "X-Company-Id": admin_a["X-Company-Id"]}
+    assert client.post(f"{models}/train", headers=across).status_code == 404
+
+    # learning in A starts a run in A and leaves B's versions as they were
+    response = client.post(f"{models}/train", headers=admin_a)
+    assert response.status_code == 202, response.text
+    scope_session(db, [company_b.id])
+    runs = select(DetectionRun.id).where(DetectionRun.company_id == company_b.id)
+    assert set(db.scalars(runs)) == {two["b"]["run"]}
+    again = client.get(models, headers=two["headers_b"]).json()["versions"]
+    assert [(v["id"], v["status"]) for v in again] == [
+        (v["id"], v["status"]) for v in b["versions"]
+    ]
+    assert client.post(f"{models}/{b_id}/activate", headers=admin_b).status_code == 200
 
 
 def test_a_profile_counts_only_its_own_company(client, two):

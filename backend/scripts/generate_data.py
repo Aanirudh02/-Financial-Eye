@@ -8,6 +8,9 @@ With --companies N, writes one folder per company, of different sizes (one large
 tiny with under 200 records, then medium), each with its own answer key, plus companies.csv.
 Load them with scripts/load_generated.py.
 
+With --months 36 (used to evaluate the models, docs/ML_PIPELINE.md section 8) the planted patterns
+grow with the history and are spread over all of it, so every time window holds some of each.
+
 Run from backend/:
     .venv\\Scripts\\python -m scripts.generate_data                 # seed 42 -> data/generated/
     .venv\\Scripts\\python -m scripts.generate_data --seed 7 --xlsx
@@ -21,7 +24,7 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -117,7 +120,6 @@ STOCK_SUPPLIERS = 18
 CUSTOMERS = 40
 
 
-
 @dataclass(frozen=True)
 class Size:
     """How big a generated business is. "large" is the original single-company dataset."""
@@ -128,6 +130,18 @@ class Size:
     service_kinds: tuple[str, ...]  # keys of SERVICE_SUPPLIERS
     months: int
     anomalies: dict[str, int]
+    # patterns spread over the whole history instead of near its end (set by `over`)
+    long_history: bool = False
+
+    def over(self, months: int | None) -> "Size":
+        """The same business with a longer history, and proportionally more planted patterns."""
+        if months is None or months == self.months:
+            return self
+        if months < self.months:
+            raise ValueError(f"a {self.name} company needs at least {self.months} months")
+        factor = months / self.months
+        counts = {name: round(count * factor) for name, count in self.anomalies.items()}
+        return replace(self, months=months, anomalies=counts, long_history=True)
 
 
 SIZES = {
@@ -294,7 +308,10 @@ class Generator:
         self.used_names: set[str] = set()
         self.used_stems: set[str] = set()  # first two words: also the e-mail domain
         self.approval_limit: Decimal | None = None
-        self.slowdowns: dict[Party, tuple[date, int]] = {}  # party -> (from this day, extra days)
+        # party -> (from this day, to this day, extra days)
+        self.slowdowns: dict[Party, tuple[date, date, int]] = {}
+        # limits on "not too busy" parties are counts per 18 months
+        self.busy = max(1.0, size.months / MONTHS)
         self.related_pairs: list[tuple[Party, Party, str]] = []  # (new, original, what is shared)
 
     # ---------- helpers ----------
@@ -312,6 +329,13 @@ class Generator:
     def _months_before(end: date, months: int) -> date:
         month_index = end.year * 12 + end.month - 1 - months + 1
         return date(month_index // 12, month_index % 12 + 1, 1)
+
+    def since(self, days_before_end: int) -> date:
+        """Where patterns planted "in the last N days" begin: with a long history, anywhere after
+        the first five months."""
+        if self.size.long_history:
+            return self.start + timedelta(days=150)
+        return self.end - timedelta(days=days_before_end)
 
     def chance(self, p: float) -> bool:
         return bool(self.rng.random() < p)
@@ -600,7 +624,7 @@ class Generator:
 
     def inject_bursts(self, count: int) -> None:
         stock = [p for p in self.parties if p.kind == "stock"]
-        chosen = self.rng.choice(len(stock), size=count, replace=False)
+        chosen = self.rng.choice(len(stock), size=min(count, len(stock)), replace=False)
         for i in chosen:
             party = stock[i]
             first = self.random_date(
@@ -621,7 +645,7 @@ class Generator:
             party = self.stock_supplier(last_code + n + 1, catalogue)
             self.parties.append(party)
             for _ in range(self.randint(1, 2)):
-                day = self.random_date(self.end - timedelta(days=180), self.end)
+                day = self.random_date(self.since(180), self.end)
                 invoice = self.new_invoice("purchase", party, day, self.trade_lines(party, day))
                 target = p95 * float(self.rng.uniform(1.3, 2.0))
                 factor = target / float(invoice.total)
@@ -722,8 +746,8 @@ class Generator:
                 case _:
                     day = due + timedelta(days=self.randint(-5, 3))
                     slowdown = self.slowdowns.get(party)
-                    if slowdown and invoice.invoice_date >= slowdown[0]:
-                        day += timedelta(days=slowdown[1])  # no random draw: the stream is kept
+                    if slowdown and slowdown[0] <= invoice.invoice_date <= slowdown[1]:
+                        day += timedelta(days=slowdown[2])  # no random draw: the stream is kept
                     self.pay(invoice, invoice.total, max(day, invoice.invoice_date))
 
     # ---------- duplicates (after numbering, so copies share numbers) ----------
@@ -872,7 +896,7 @@ class Generator:
         limit = self.approval_limit
         low, high = limit * Decimal("0.957"), limit * Decimal("0.99")
         suppliers = self.stock_suppliers_with(25)
-        for i in self.rng.choice(len(suppliers), size=stories, replace=False):
+        for i in self.rng.choice(len(suppliers), size=min(stories, len(suppliers)), replace=False):
             party = suppliers[i]
             base = self.random_date(
                 self.start + timedelta(days=150), self.end - timedelta(days=150)
@@ -898,7 +922,7 @@ class Generator:
         """A supplier paid in several amounts just under the payment approval limit."""
         limit = self.approval_limit
         suppliers = self.stock_suppliers_with(25)
-        for i in self.rng.choice(len(suppliers), size=stories, replace=False):
+        for i in self.rng.choice(len(suppliers), size=min(stories, len(suppliers)), replace=False):
             party = suppliers[i]
             first = self.random_date(
                 self.start + timedelta(days=150), self.end - timedelta(days=70)
@@ -921,7 +945,8 @@ class Generator:
         return payment
 
     def inject_supplier_price_high(self, count: int) -> None:
-        """A supplier that always charges 40-70% more than the others for one item."""
+        """A supplier that charges 40-70% more than the others for one item: always, or for a
+        year of a long history."""
         sellers: dict[str, set[Party]] = defaultdict(set)
         for party in self.parties:
             if party.kind == "stock":
@@ -936,7 +961,20 @@ class Generator:
                     (inv, li) for inv in self.invoices_of(party) for li in inv.lines
                     if li.description == item.description
                 ]  # fmt: skip
-                if len(sellers[item.description]) >= 4 and 12 <= len(lines) <= 30:
+                if len(sellers[item.description]) < 4:
+                    continue
+                if self.size.long_history:
+                    start = self.random_date(
+                        self.start + timedelta(days=90), self.end - timedelta(days=365)
+                    )
+                    lines = [
+                        (inv, li) for inv, li in lines
+                        if start <= inv.invoice_date <= start + timedelta(days=365)
+                    ]  # fmt: skip
+                    if len(lines) < 6:
+                        continue
+                    pairs.append((party, item, lines))
+                elif 12 <= len(lines) <= 30:
                     pairs.append((party, item, lines))
         used: set[Party] = set()
         for i in self.rng.permutation(len(pairs)):
@@ -957,7 +995,8 @@ class Generator:
         """A party's invoices jump to about three times their usual size and stay there."""
         trading = [
             p for p in self.parties
-            if p.kind in ("customer", "stock") and 30 <= len(self.invoices_of(p)) <= 48
+            if p.kind in ("customer", "stock")
+            and 30 * self.busy <= len(self.invoices_of(p)) <= 48 * self.busy
         ]  # fmt: skip
         # a busy party's 60-day window holds too many ordinary invoices for six big ones to move
         # its median: that is an amount outlier, not a change of behaviour
@@ -999,21 +1038,25 @@ class Generator:
         prompt = [
             p for p in self.parties
             if p.kind in ("customer", "stock") and p.pay_style == "prompt"
-            and 25 <= len(self.invoices_of(p)) <= 48
+            and 25 * self.busy <= len(self.invoices_of(p)) <= 48 * self.busy
         ]  # fmt: skip
         for i in self.rng.permutation(len(prompt))[:count]:
-            self.slowdowns[prompt[i]] = (self.end - timedelta(days=240), self.randint(35, 60))
+            start = self.end - timedelta(days=240)
+            if self.size.long_history:
+                start = self.random_date(self.start + timedelta(days=270), start)
+            until = start + timedelta(days=240)
+            self.slowdowns[prompt[i]] = (start, until, self.randint(35, 60))
 
     def label_slowdowns(self) -> None:
         """After payments exist: every invoice settled after the slowdown began."""
-        for party, (since, extra) in self.slowdowns.items():
+        for party, (since, until, extra) in self.slowdowns.items():
             paid_numbers = {
                 p.invoice_number for p in self.payments
                 if p.party is party and p.invoice_number
             }  # fmt: skip
             settled = [
                 inv for inv in self.by_date(party)
-                if inv.invoice_date >= since and inv.invoice_number in paid_numbers
+                if since <= inv.invoice_date <= until and inv.invoice_number in paid_numbers
                 and id(inv) not in self.anomalous
             ]  # fmt: skip
             for invoice in settled:
@@ -1024,6 +1067,8 @@ class Generator:
         catalogue = [Item(d, p) for d, p in PRODUCTS]
         suppliers = self.stock_suppliers_with(30)
         order = [int(i) for i in self.rng.permutation(len(suppliers))]
+        if self.size.long_history:  # more stories than suppliers: go round again
+            order = [i for _ in range(math.ceil(count / len(order))) for i in order]
         new_items, spikes = (count + 1) // 2, count // 2
         for n, i in enumerate(order[: new_items + spikes]):
             party = suppliers[i]
@@ -1098,9 +1143,12 @@ class Generator:
                     words = original.name.split()
                     party.name = f"{words[0]} {words[1]} Private Limited"
             self.parties.append(party)
+            first, last = self.since(300), self.end - timedelta(days=60)
+            if self.size.long_history:  # a few invoices within eight months, at any time
+                first = self.random_date(first, self.end - timedelta(days=300))
+                last = first + timedelta(days=240)
             for day in sorted(
-                self.random_date(self.end - timedelta(days=300), self.end - timedelta(days=60))
-                for _ in range(self.randint(2, 4))
+                self.random_date(first, last) for _ in range(self.randint(2, 4))
             ):
                 invoice = self.new_invoice("purchase", party, day, self.trade_lines(party, day))
                 invoice.invoice_number = self.supplier_number(party, day)
@@ -1137,7 +1185,7 @@ class Generator:
         ]
         if len(suppliers) < count:  # keep the quietest ones
             suppliers = sorted(self.stock_suppliers_with(25), key=self.weekly_payment_rate)[:count]
-        for i in self.rng.choice(len(suppliers), size=count, replace=False):
+        for i in self.rng.choice(len(suppliers), size=min(count, len(suppliers)), replace=False):
             party = suppliers[i]
             totals = [float(inv.total) for inv in self.invoices_of(party)]
             usual = Decimal(str(float(np.median(totals))))
@@ -1174,7 +1222,9 @@ class Generator:
             self.inject_unusual_purchases(counts["purchase_unusual"])
             if counts["near_approval_limit"]:
                 self.set_approval_limit()
-                payment_stories = 1 if counts["near_approval_limit"] >= 2 else 0
+                payment_stories = 0
+                if counts["near_approval_limit"] >= 2:
+                    payment_stories = max(1, round(self.busy))
                 self.inject_near_limit_invoices(counts["near_approval_limit"] - payment_stories)
             self.plan_slowdowns(delay_shifts)
         self.assign_numbers()
@@ -1187,7 +1237,7 @@ class Generator:
             if counts["payment_burst"]:
                 self.inject_payment_bursts(counts["payment_burst"])
             if counts["near_approval_limit"] >= 2:
-                self.inject_near_limit_payments(1)
+                self.inject_near_limit_payments(max(1, round(self.busy)))
         self.make_bank()
 
         self.invoices.sort(key=lambda inv: (inv.invoice_date, inv.invoice_type, inv.party.code))
@@ -1204,8 +1254,11 @@ class Generator:
         )
 
 
-def generate(seed: int = 42, end: date = DEFAULT_END, size: str = "large") -> Dataset:
-    return Generator(seed, end, SIZES[size]).run()
+def generate(
+    seed: int = 42, end: date = DEFAULT_END, size: str = "large", months: int | None = None
+) -> Dataset:
+    """`months` lengthens the history (never shortens it); None keeps the size's own."""
+    return Generator(seed, end, SIZES[size].over(months)).run()
 
 
 def company_plan(count: int) -> list[tuple[str, str, str]]:
@@ -1347,12 +1400,13 @@ def main() -> None:
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--xlsx", action="store_true", help="also write Excel files")
+    parser.add_argument("--months", type=int, help="a longer history, for example 36")
     parser.add_argument("--companies", type=int, default=1,
                         help="write N companies of different sizes, one folder each")  # fmt: skip
     args = parser.parse_args()
 
     if args.companies <= 1:
-        data = generate(args.seed, args.end)
+        data = generate(args.seed, args.end, months=args.months)
         write(data, args.out, args.xlsx)
         print(summary(data))
         print(f"\nImport files: {args.out}\n"
@@ -1362,7 +1416,7 @@ def main() -> None:
     rows = []
     for index, (code, name, size) in enumerate(company_plan(args.companies)):
         seed = args.seed + index  # the first company is the same as a single-company run
-        data = generate(seed, args.end, size)
+        data = generate(seed, args.end, size, args.months)
         folder = code.lower()
         write(data, args.out / folder, args.xlsx)
         rows.append([code, name, size, seed, folder])

@@ -68,7 +68,7 @@
 | Unusual amount and frequency features | Must |
 | Run on demand, with run history | Must |
 | Automatic run after each import | Optional |
-| XGBoost trained on reviewer decisions | Later |
+| Scores learned from reviewer decisions, per company, switched on by an admin | Must (Phase 9) |
 
 ## 7. Fraud and duplicate detection
 

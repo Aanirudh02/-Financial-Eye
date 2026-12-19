@@ -7,7 +7,7 @@ import { caseReport, type CaseReport } from '../api/ai'
 import { OUTCOME_NAMES, STATUS_NAMES } from '../api/alerts'
 import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
-import { SIGNAL_NAMES } from '../api/detection'
+import { LEARNED_CODE, SIGNAL_NAMES } from '../api/detection'
 import AiText from '../components/AiText.vue'
 import { day, money, when } from '../format'
 import { useAuthStore } from '../stores/auth'
@@ -111,9 +111,11 @@ const link = (entity: 'invoice' | 'payment', recordId: number) =>
           </thead>
           <tbody>
             <tr v-for="signal in report.case.signals" :key="signal.code" class="align-top">
-              <td>{{ SIGNAL_NAMES[signal.code] ?? signal.code }}</td>
+              <td>
+                {{ signal.code === LEARNED_CODE ? 'Learned model' : (SIGNAL_NAMES[signal.code] ?? signal.code) }}
+              </td>
               <td>{{ signal.message }}</td>
-              <td class="num">{{ signal.points }}</td>
+              <td class="num">{{ signal.code === LEARNED_CODE ? '—' : signal.points }}</td>
             </tr>
           </tbody>
         </table>

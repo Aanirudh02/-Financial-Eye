@@ -36,15 +36,17 @@ def use_test_database() -> str:
 
     admin = create_engine(owner.set(database="postgres"), isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
+        # several pytest processes may run at once: one of them prepares the database at a time
+        connection.execute(text("SELECT pg_advisory_lock(hashtext('financial-eye-tests'))"))
         exists = connection.scalar(
             text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": owner.database}
         )
         if not exists:
             connection.execute(text(f'CREATE DATABASE "{owner.database}"'))
-    admin.dispose()
 
-    config = Config(str(BACKEND / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND / "alembic"))
-    command.upgrade(config, "head")
-    ensure_app_login(owner_url, app_url)
+        config = Config(str(BACKEND / "alembic.ini"))
+        config.set_main_option("script_location", str(BACKEND / "alembic"))
+        command.upgrade(config, "head")
+        ensure_app_login(owner_url, app_url)
+    admin.dispose()  # closes the connection, which releases the lock
     return app_url

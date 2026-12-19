@@ -3,16 +3,35 @@ import PageSkeleton from '../components/PageSkeleton.vue'
 import EmptyState from '../components/EmptyState.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError, type Page } from '../api/client'
-import { getRun, listRuns, SIGNAL_NAMES, startRun, type DetectionRun } from '../api/detection'
+import {
+  getRun,
+  listRuns,
+  SIGNAL_NAMES,
+  startRun,
+  trainModels,
+  type DetectionRun,
+} from '../api/detection'
 import ApprovalLimitsCard from '../components/ApprovalLimitsCard.vue'
+import ModelsPanel from '../components/ModelsPanel.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import { when } from '../format'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+
+const tabs = [
+  { value: 'runs', label: 'Runs' },
+  { value: 'models', label: 'Models' },
+] as const
+/** In the address, so a reload or a shared link opens the same tab. */
+const tab = computed(() => (route.query.tab === 'models' ? 'models' : 'runs'))
+const openTab = (value: 'runs' | 'models') =>
+  router.replace({ query: value === 'models' ? { tab: value } : {} })
 
 const runs = ref<Page<DetectionRun> | null>(null)
 const page = ref(1)
@@ -53,11 +72,11 @@ function schedulePoll() {
   }, 2000)
 }
 
-async function run() {
+async function run(start = startRun) {
   starting.value = true
   error.value = null
   try {
-    await startRun()
+    await start()
     if (page.value === 1) await load()
     else page.value = 1
   } catch (e) {
@@ -104,14 +123,26 @@ const barWidth = (count: number) => `${(count / (sortedSignals.value[0]?.[1] || 
           Checks every invoice and payment with rules (duplicates, unusual amounts, bursts of
           activity, new parties with large invoices, unusual discounts and prices, amounts just
           under an approval limit, prices above other suppliers, related parties, changes in how a
-          party behaves) and with a machine-learning model that spots unusual combinations. Each flagged record gets a score
+          party behaves), a statistical check against each party's and item's history, and a
+          machine-learning model that spots unusual combinations. Each flagged record gets a score
           from 0 to 100. The score sets the order of review; it is not the chance that something is
           fraud.
         </p>
       </div>
-      <button v-if="auth.canWrite" :disabled="starting || running" class="btn btn-primary" @click="run">
+      <button v-if="auth.canWrite" :disabled="starting || running" class="btn btn-primary" @click="run()">
         <AppIcon name="play" :size="16" />
         {{ running ? 'Running…' : starting ? 'Starting…' : 'Run detection' }}
+      </button>
+    </div>
+    <div class="segmented" role="tablist" aria-label="Detection">
+      <button
+        v-for="item in tabs"
+        :key="item.value"
+        role="tab"
+        :aria-selected="tab === item.value"
+        @click="openTab(item.value)"
+      >
+        {{ item.label }}
       </button>
     </div>
     <ErrorNote v-if="error" :text="error" />
@@ -129,6 +160,14 @@ const barWidth = (count: number) => `${(count / (sortedSignals.value[0]?.[1] || 
       <template v-else>Run #{{ latest.id }} failed: {{ latest.error }}</template>
     </div>
 
+    <ModelsPanel
+      v-if="tab === 'models'"
+      :can-manage="auth.role === 'admin'"
+      :busy="starting || running"
+      :last-run="lastFinished"
+      @train="run(trainModels)"
+    />
+    <template v-else>
     <div v-if="lastFinished?.summary" class="grid items-start gap-4 lg:grid-cols-[1fr_2fr]">
       <div class="card p-5">
         <h2 class="card-title">Latest results</h2>
@@ -226,5 +265,6 @@ const barWidth = (count: number) => `${(count / (sortedSignals.value[0]?.[1] || 
       </div>
       <PaginationBar v-model:page="page" v-model:page-size="pageSize" :total="runs.total" />
     </div>
+    </template>
   </section>
 </template>

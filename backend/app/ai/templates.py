@@ -35,6 +35,7 @@ CHECK_HINTS = {
     "each one has an invoice behind it.",
     "PURCHASE_UNUSUAL": "Check that the item or quantity was ordered, and received.",
     "ML_ANOMALY": "No single rule explains it; look at the amount, timing and party together.",
+    "STAT_OUTLIER": "Check the order behind this figure and why it differs from the usual.",
 }
 SCORE_CAVEAT = "The score sets the order of review; it is not the chance of fraud."
 STATUS_NAMES = {

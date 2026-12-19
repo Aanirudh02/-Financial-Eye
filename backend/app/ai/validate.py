@@ -87,6 +87,7 @@ COVERAGE_WORDS = {
     "DISCOUNT_UNUSUAL": ("discount",),
     "PRICE_VARIATION": ("price", "median", "above", "below"),
     "ML_ANOMALY": ("unusual", "anomal", "differ", "stands out", "atypical"),
+    "STAT_OUTLIER": ("unusual", "usual", "times", "above", "below", "higher", "lower"),
     "NEAR_APPROVAL_LIMIT": ("approval", "limit", "below", "under"),
     "SUPPLIER_PRICE_HIGH": ("price", "above", "higher", "median", "other suppliers"),
     "RELATED_PARTY": ("related", "shares", "share", "same", "connected", "declared"),

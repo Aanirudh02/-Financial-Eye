@@ -102,7 +102,23 @@ Indexes: `(invoice_type, invoice_date)`, `(party_id, invoice_date)`, `(party_id,
 `file_name`, `file_sha256` (unique among successful batches), `entity_type`, `status`, `rows_total`, `rows_imported`, `rows_failed`, `errors JSONB`, `uploaded_by`.
 
 ### detection_runs
-`status` (`running`, `done`, `failed`), `started_at`, `finished_at`, `params JSONB` (model settings, rule thresholds, feature list), `records_scored`, `alerts_raised`, `error`.
+`status` (`running`, `done`, `failed`), `started_at`, `finished_at`, `params JSONB` (model settings, rule thresholds, feature list), `records_scored`, `alerts_raised`, `error`, `model_versions JSONB` (the versions used, by kind; migration `0007`).
+
+### ml_models
+Migration `0007`. Every version of a company's detection parts; rows are never rewritten or deleted.
+
+| Column | Type | Notes |
+|---|---|---|
+| company_id | FK companies | row-level security, like every company table |
+| kind | text | `isolation_forest`, `statistical`, `aggregator` (signal weights), `supervised` (learned ranking) |
+| version | int | unique per company and kind |
+| status | text | `candidate`, `active`, `retired`; a partial unique index allows one active version per company and kind |
+| trained_at, train_from, train_to | timestamptz | closing times of the first and last case learned from; null for parts that learn nothing |
+| features, params, metrics | JSONB | a model is plain numbers in `params`; `metrics` compares it with the version then in use on newer cases |
+| code_version | text | changes with the detectors' code |
+| created_by, activated_at, activated_by | | null user: automatic |
+
+The app's login may read, insert, and update only `status`, `activated_at` and `activated_by`.
 
 ### alerts
 One row per flagged record.

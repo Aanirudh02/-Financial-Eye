@@ -75,7 +75,7 @@ def test_just_below_the_limit_is_flagged_and_the_limit_itself_is_not():
     )
     found = list(patterns.near_approval_limit(data, PARAMS))
     assert codes(found) == [("invoice", 1, "NEAR_APPROVAL_LIMIT")]
-    assert found[0].points == 30 and found[0].evidence["percent_below"] == 4.0
+    assert found[0].points == 39 and found[0].evidence["percent_below"] == 4.0
 
 
 def test_no_limit_means_no_flag():
@@ -85,7 +85,7 @@ def test_no_limit_means_no_flag():
 def test_repeated_near_limit_records_from_one_party_score_higher():
     rows = [invoice(i, i * 10, 97_000 + i * 100) for i in range(1, 4)]
     found = list(patterns.near_approval_limit(frames(rows, limits={"purchase": 100_000}), PARAMS))
-    assert len(found) == 3 and {s.points for s in found} == {55}
+    assert len(found) == 3 and {s.points for s in found} == {64}
     assert found[0].evidence["near_limit_from_party"] == 3
 
 
@@ -158,7 +158,7 @@ def test_a_customer_and_a_supplier_with_one_tax_id_are_flagged_on_their_first_re
         ("invoice", 1, "RELATED_PARTY"),
         ("invoice", 2, "RELATED_PARTY"),
     ]
-    assert {s.points for s in found} == {65}
+    assert {s.points for s in found} == {75}
     assert found[0].evidence["related_parties"][0]["shared"] == ["tax_id"]
 
 
@@ -180,7 +180,7 @@ def test_near_identical_names_match_once_legal_words_are_ignored():
     ]
     data = frames([invoice(i, i, 10, party=i) for i in (1, 2, 3)], parties=parties)
     found = list(patterns.related_parties(data, PARAMS))
-    assert {s.entity_id for s in found} == {1, 2} and found[0].points == 45
+    assert {s.entity_id for s in found} == {1, 2} and found[0].points == 61
 
 
 def test_declared_related_party_flags_invoices_above_the_median():

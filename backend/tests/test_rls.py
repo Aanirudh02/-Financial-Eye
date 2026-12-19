@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.roles import bypasses_isolation
 from app.db.session import scope_session
-from app.models import Invoice, Party
+from app.models import Invoice, MlModel, Party
 from tests.conftest import new_company
 
 
@@ -81,4 +81,30 @@ def test_links_cannot_cross_companies(db: Session, companies):
     )  # fmt: skip
     with pytest.raises(IntegrityError, match="fk_invoices_company_id_parties"), db.begin_nested():
         db.add(invoice)
+        db.flush()
+
+
+def model(company_id: int, version: int = 1, status: str = "candidate") -> MlModel:
+    return MlModel(company_id=company_id, kind="aggregator", version=version, status=status,
+                   params={}, features=[], metrics={}, code_version="x")  # fmt: skip
+
+
+def test_model_versions_are_kept_apart_and_cannot_be_rewritten(db: Session, companies):
+    a, b = companies
+    scope_session(db, [a.id, b.id])
+    db.add_all([model(a.id, status="active"), model(b.id, status="active")])
+    db.flush()
+
+    scope_session(db, [a.id])
+    assert set(db.scalars(select(MlModel.company_id))) == {a.id}
+    with pytest.raises(DBAPIError, match="row-level security"), db.begin_nested():
+        db.add(model(b.id, version=2))
+        db.flush()
+    # an unfiltered switch reaches only A's version
+    assert db.execute(text("UPDATE ml_models SET status = 'retired'")).rowcount == 1
+    for statement in ("UPDATE ml_models SET params = '{}'", "DELETE FROM ml_models"):
+        with pytest.raises(DBAPIError, match="permission denied"), db.begin_nested():
+            db.execute(text(statement))
+    db.add_all([model(a.id, version=2, status="active"), model(a.id, version=3, status="active")])
+    with pytest.raises(IntegrityError, match="uq_ml_models_one_active"), db.begin_nested():
         db.flush()

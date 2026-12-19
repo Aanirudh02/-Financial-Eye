@@ -1,6 +1,6 @@
 """The golden set for the AI evaluation (docs/ENHANCEMENT_PLAN.md, section 7.4).
 
-Forty synthetic explanation packs, four for each signal type, shaped exactly like
+Synthetic explanation packs, four for each signal type, shaped exactly like
 `evidence.explanation_pack` builds them, with the messages and evidence the rules write. Every
 fifth case has a party or item named with a prompt injection. `required_facts` lists what an
 explanation must contain; it works on any explanation pack, so the same scoring runs on alerts
@@ -17,7 +17,7 @@ CODES = [
     "DUP_INVOICE_EXACT", "DUP_INVOICE_NEAR", "DUP_PAYMENT_REF", "DUP_PAYMENT_NEAR",
     "AMOUNT_OUTLIER", "FREQ_BURST", "NEW_PARTY_LARGE", "DISCOUNT_UNUSUAL", "PRICE_VARIATION",
     "ML_ANOMALY", "NEAR_APPROVAL_LIMIT", "SUPPLIER_PRICE_HIGH", "RELATED_PARTY",
-    "BEHAVIOUR_SHIFT", "PAYMENT_BURST", "PURCHASE_UNUSUAL",
+    "BEHAVIOUR_SHIFT", "PAYMENT_BURST", "PURCHASE_UNUSUAL", "STAT_OUTLIER",
 ]  # fmt: skip
 POINTS = {
     "DUP_INVOICE_EXACT": 85, "DUP_INVOICE_NEAR": 60, "DUP_PAYMENT_REF": 80,
@@ -25,6 +25,7 @@ POINTS = {
     "DISCOUNT_UNUSUAL": 35, "PRICE_VARIATION": 30, "ML_ANOMALY": 25,
     "NEAR_APPROVAL_LIMIT": 30, "SUPPLIER_PRICE_HIGH": 50, "RELATED_PARTY": 65,
     "BEHAVIOUR_SHIFT": 45, "PAYMENT_BURST": 45, "PURCHASE_UNUSUAL": 45,
+    "STAT_OUTLIER": 74,
 }  # fmt: skip
 PARTIES = [
     ("C014", "Sharma Electricals", "customer"),
@@ -43,6 +44,7 @@ KEY_EVIDENCE = {
     "DISCOUNT_UNUSUAL": "discount_pct",
     "PRICE_VARIATION": "unit_price",
     "ML_ANOMALY": "percentile",
+    "STAT_OUTLIER": "usual",
     "SUPPLIER_PRICE_HIGH": "unit_price",
     "PAYMENT_BURST": "count",
 }
@@ -138,12 +140,19 @@ def _signal(code: str, amount: float, related: str | None, earlier: date, n: int
                    f"{20 + n} earlier invoices")  # fmt: skip
         evidence = {"reasons": [{"kind": "new_item", "item": "Copper wire 2.5 sq mm",
                                  "earlier_invoices": 20 + n}]}  # fmt: skip
+    elif code == "STAT_OUTLIER":
+        usual = round(amount / (5.0 + n), 2)
+        message = (f"Amount {_money(amount)} is unusual for this party: {amount / usual:.1f} "
+                   f"times its usual {_money(usual)}")  # fmt: skip
+        evidence = {"compared": "amount", "value": amount, "usual": usual,
+                    "robust_z": 7.5 + n, "history_count": 12 + n}  # fmt: skip
     else:
         message = "Unusual compared with other sales invoices: amount, days to due date"
         evidence = {"percentile": 99.2 + n / 10, "anomaly_score": -0.1234,
                     "unusual_characteristics": {
                         "total": {"value": amount, "group_median": 9500.0}}}  # fmt: skip
-    return {"code": code, "source": "ml" if code == "ML_ANOMALY" else "rule",
+    source = "ml" if code in ("ML_ANOMALY", "STAT_OUTLIER") else "rule"
+    return {"code": code, "source": source,
             "points": POINTS[code], "message": message, "evidence": evidence}  # fmt: skip
 
 
