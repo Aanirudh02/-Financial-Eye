@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.roles import bypasses_isolation
 from app.db.session import scope_session
-from app.models import Invoice, MlModel, Party
+from app.models import ForecastPoint, ForecastRun, Invoice, MlModel, Party
 from tests.conftest import new_company
 
 
@@ -107,4 +107,51 @@ def test_model_versions_are_kept_apart_and_cannot_be_rewritten(db: Session, comp
             db.execute(text(statement))
     db.add_all([model(a.id, version=2, status="active"), model(a.id, version=3, status="active")])
     with pytest.raises(IntegrityError, match="uq_ml_models_one_active"), db.begin_nested():
+        db.flush()
+
+
+def test_forecasts_are_company_scoped_and_append_only(db: Session, companies):
+    a, b = companies
+    scope_session(db, [a.id, b.id])
+    runs = {}
+    for company in (a, b):
+        run = ForecastRun(
+            company_id=company.id, as_of=date(2026, 7, 15), horizon_months=6, history_months=18,
+            method_by_series={}, backtest={}, details={},
+        )  # fmt: skip
+        db.add(run)
+        db.flush()
+        db.add(ForecastPoint(company_id=company.id, run_id=run.id, series="sales",
+                             month=date(2026, 7, 1), predicted=Decimal(10), low=Decimal(5),
+                             high=Decimal(20)))  # fmt: skip
+        runs[company.id] = run
+    db.flush()
+
+    scope_session(db, [a.id])
+    assert set(db.scalars(select(ForecastRun.company_id))) == {a.id}
+    assert set(db.scalars(select(ForecastPoint.company_id))) == {a.id}
+    with pytest.raises(DBAPIError, match="row-level security"), db.begin_nested():
+        db.add(ForecastRun(company_id=b.id, as_of=date(2026, 7, 15), horizon_months=6,
+                           history_months=18, method_by_series={}, backtest={},
+                           details={}))  # fmt: skip
+        db.flush()
+    # a stored forecast cannot be rewritten or removed
+    for statement in (
+        "UPDATE forecast_points SET predicted = 1",
+        "DELETE FROM forecast_points",
+        "UPDATE forecast_runs SET backtest = '{}'",
+        "DELETE FROM forecast_runs",
+    ):
+        with pytest.raises(DBAPIError, match="permission denied"), db.begin_nested():
+            db.execute(text(statement))
+    # a point must hold its own prediction in its range, on the first day of a month
+    with pytest.raises(IntegrityError, match="range_holds_prediction"), db.begin_nested():
+        db.add(ForecastPoint(company_id=a.id, run_id=runs[a.id].id, series="cash_in",
+                             month=date(2026, 7, 1), predicted=Decimal(10), low=Decimal(11),
+                             high=Decimal(20)))  # fmt: skip
+        db.flush()
+    with pytest.raises(IntegrityError, match="month_is_first_day"), db.begin_nested():
+        db.add(ForecastPoint(company_id=a.id, run_id=runs[a.id].id, series="cash_out",
+                             month=date(2026, 7, 9), predicted=Decimal(10), low=Decimal(5),
+                             high=Decimal(20)))  # fmt: skip
         db.flush()

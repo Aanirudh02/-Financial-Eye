@@ -43,6 +43,8 @@ const props = defineProps<{
   kind: 'bar' | 'line'
   labels: string[]
   series: Series[]
+  /** Money flows start the axis at zero; prices may start higher to show small moves. */
+  fromZero?: boolean
 }>()
 
 /** A canvas cannot use CSS variables, so they are read here, again after each theme change. */
@@ -124,7 +126,7 @@ const common = computed(() => ({
       ticks: { color: colours.value.text, maxRotation: 0, autoSkipPadding: 12 },
     },
     y: {
-      beginAtZero: true,
+      beginAtZero: props.fromZero !== false,
       border: { display: false },
       grid: { color: colours.value.grid },
       ticks: {

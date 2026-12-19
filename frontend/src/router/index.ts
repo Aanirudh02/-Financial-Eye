@@ -7,6 +7,7 @@ import DashboardView from '../views/DashboardView.vue'
 import AlertDetailView from '../views/AlertDetailView.vue'
 import AssistantView from '../views/AssistantView.vue'
 import DetectionView from '../views/DetectionView.vue'
+import ForecastView from '../views/ForecastView.vue'
 import ImportView from '../views/ImportView.vue'
 import InvestigationView from '../views/InvestigationView.vue'
 import InvoiceDetailView from '../views/InvoiceDetailView.vue'
@@ -63,6 +64,7 @@ export const router = createRouter({
     { path: '/investigation/:id(\\d+)', name: 'alert', component: AlertDetailView },
     { path: '/investigation/:id(\\d+)/report', name: 'alert-report', component: ReportView },
     { path: '/assistant', name: 'assistant', component: AssistantView },
+    { path: '/forecast', name: 'forecast', component: ForecastView },
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },

@@ -22,6 +22,7 @@ const groups = computed<{ title: string; links: NavLink[] }[]>(() => [
     title: 'Overview',
     links: [
       { to: '/', label: 'Dashboard', icon: 'dashboard' },
+      { to: '/forecast', label: 'Forecast', icon: 'sales' },
       { to: '/assistant', label: 'Assistant', icon: 'chat' },
     ],
   },

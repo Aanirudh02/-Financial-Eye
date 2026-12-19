@@ -19,6 +19,7 @@ from app.models.finance import (
     Payment,
     PaymentAllocation,
 )
+from app.models.forecast import FORECAST_SERIES, ForecastPoint, ForecastRun
 from app.models.ml import MODEL_KINDS, MODEL_STATUSES, MlModel
 from app.models.party import Party
 from app.models.system import ImportBatch, User
@@ -41,6 +42,9 @@ __all__ = [
     "CompanyMember",
     "CompanySettings",
     "DetectionRun",
+    "FORECAST_SERIES",
+    "ForecastPoint",
+    "ForecastRun",
     "ImportBatch",
     "Invoice",
     "InvoiceItem",

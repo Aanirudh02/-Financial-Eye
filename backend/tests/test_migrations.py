@@ -288,3 +288,26 @@ def test_model_versions_are_kept_and_protected(engine: Engine):
         )).all()  # fmt: skip
         assert "model_versions" not in columns
     migrate(engine, "upgrade", "head")
+
+
+def test_forecasts_are_kept_and_protected(engine: Engine):
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        for table in ("forecast_runs", "forecast_points"):
+            privileges = connection.execute(text(
+                f"SELECT has_table_privilege(r, '{table}', 'SELECT'), "
+                f"has_table_privilege(r, '{table}', 'INSERT'), "
+                f"has_table_privilege(r, '{table}', 'UPDATE'), "
+                f"has_table_privilege(r, '{table}', 'DELETE') "
+                "FROM (VALUES ('financial_eye_app')) AS t(r)"
+            )).one()  # fmt: skip
+            assert tuple(privileges) == (True, True, False, False), table
+            assert connection.scalar(text(
+                f"SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
+                f"WHERE relname = '{table}'"
+            )), table  # fmt: skip
+    migrate(engine, "downgrade", "0007")
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT to_regclass('forecast_points')")) is None
+        assert connection.scalar(text("SELECT to_regclass('forecast_runs')")) is None
+    migrate(engine, "upgrade", "head")
