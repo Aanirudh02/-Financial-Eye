@@ -20,8 +20,8 @@ export interface DetectionRun {
 
 export const startRun = () => apiPost<DetectionRun>('/detection/runs', {})
 export const getRun = (id: number) => apiGet<DetectionRun>(`/detection/runs/${id}`)
-export const listRuns = (page = 1) =>
-  apiGet<Page<DetectionRun>>('/detection/runs', { page, page_size: 10 })
+export const listRuns = (page = 1, pageSize = 10) =>
+  apiGet<Page<DetectionRun>>('/detection/runs', { page, page_size: pageSize })
 
 /** Plain names for signal codes (docs/ML_PIPELINE.md). */
 export const SIGNAL_NAMES: Record<string, string> = {

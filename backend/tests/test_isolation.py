@@ -44,6 +44,7 @@ NOT_COMPANY_SCOPED = {
 FOREIGN_ID = {
     ("GET", "/parties/{party_id}"): ("party", None),
     ("PATCH", "/parties/{party_id}"): ("party", {"name": "Taken over"}),
+    ("DELETE", "/parties/{party_id}"): ("party", None),
     ("GET", "/parties/{party_id}/summary"): ("party", None),
     ("GET", "/invoices/{invoice_id}"): ("invoice", None),
     ("PUT", "/invoices/{invoice_id}"): ("invoice", "invoice_body"),

@@ -2,13 +2,22 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Party
+from app.models import Invoice, Party, Payment, User
+from app.services import audit
 from app.services.normalize import normalize_code, normalize_name
 
 
 class DuplicateCodeError(Exception):
     def __init__(self, code: str):
         super().__init__(f"A party with code {code} already exists")
+
+
+class PartyInUseError(Exception):
+    def __init__(self, code: str):
+        super().__init__(
+            f"{code} has invoices or payments, so it cannot be deleted. "
+            "Only a party without any records can be."
+        )
 
 
 def find_by_code(db: Session, company_id: int, code: str) -> Party | None:
@@ -59,3 +68,22 @@ def update_party(party: Party, changes: dict) -> Party:
     if "name" in changes:
         party.name_normalized = normalize_name(party.name)
     return party
+
+
+def delete_party(db: Session, party: Party, user: User | None = None) -> None:
+    """Deletes a party that has no invoices (cancelled ones count too) and no payments."""
+    for model in (Invoice, Payment):
+        if db.scalar(
+            select(model.id)
+            .where(model.company_id == party.company_id, model.party_id == party.id)
+            .limit(1)
+        ):
+            raise PartyInUseError(party.code)
+    company_id, party_id, code = party.company_id, party.id, party.code
+    details = {"code": code, "name": party.name, "party_type": party.party_type}
+    try:
+        with db.begin_nested():  # a record added at the same moment fails here, on its key
+            db.delete(party)
+    except IntegrityError as error:
+        raise PartyInUseError(code) from error
+    audit.record(db, company_id, user, "party.deleted", audit.PARTY, party_id, **details)

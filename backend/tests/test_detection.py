@@ -343,3 +343,17 @@ def test_amounts_compare_exactly(client, writer, db: Session, background_uses_te
                  items=[{"description": "x", "quantity": "1", "unit_price": "100.11"}])  # fmt: skip
     client.post(URL, headers=writer)
     assert db.scalar(select(Alert)) is None
+
+
+def test_payments_without_a_reference_do_not_break_a_run(
+    client, writer, db: Session, background_uses_test_session
+):
+    """A missing reference loads as NaN once another payment has one. It is no duplicate either."""
+    customer = make_party(client, writer, "customer", "C1")
+    for reference, day in (("UTR1", "2026-01-05"), (None, "2026-03-05"), (None, "2026-06-05")):
+        make_payment(client, writer, customer["id"], "500.00", external_reference=reference,
+                     payment_date=day)  # fmt: skip
+    client.post(URL, headers=writer)
+    run = db.scalar(select(DetectionRun))
+    assert (run.status, run.error) == ("done", None)
+    assert db.scalar(select(Alert)) is None

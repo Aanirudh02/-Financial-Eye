@@ -1,7 +1,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.services import audit
 from app.services.normalize import normalize_name
+from app.services.parties import PartyInUseError, delete_party, get_party
+from tests.helpers import make_invoice, make_payment
 
 URL = "/api/v1/parties"
 
@@ -128,3 +131,42 @@ def test_type_code_and_name_cannot_be_removed_or_changed(client: TestClient, wri
 def test_missing_party_is_404(client: TestClient, writer):
     assert client.get(f"{URL}/999999999", headers=writer).status_code == 404
     assert client.patch(f"{URL}/999999999", json={}, headers=writer).status_code == 404
+
+
+def test_delete_a_party_without_records(client: TestClient, db, company, writer, headers_for):
+    party_id = create(client, writer).json()["id"]
+    assert client.delete(f"{URL}/{party_id}", headers=headers_for("viewer")).status_code == 403
+
+    assert client.delete(f"{URL}/{party_id}", headers=writer).status_code == 204
+    assert client.get(f"{URL}/{party_id}", headers=writer).status_code == 404
+    assert client.delete(f"{URL}/{party_id}", headers=writer).status_code == 404
+    [(event, email)] = audit.events_for(db, company.id, audit.PARTY, party_id)
+    assert event.action == "party.deleted"
+    assert event.details == {"code": "C001", "name": "Acme Traders", "party_type": "customer"}
+    assert email is not None
+    assert create(client, writer).status_code == 201  # the code is free again
+
+
+def test_a_party_with_records_is_kept(client: TestClient, writer):
+    invoiced = create(client, writer, code="C001").json()["id"]
+    paid = create(client, writer, code="C002").json()["id"]
+    invoice = make_invoice(client, writer, invoiced)
+    make_payment(client, writer, paid, "100.00")
+    # a cancelled invoice stays on record, so its party does too
+    assert client.post(f"/api/v1/invoices/{invoice['id']}/cancel", headers=writer).is_success
+
+    for party_id in (invoiced, paid):
+        response = client.delete(f"{URL}/{party_id}", headers=writer)
+        assert response.status_code == 409
+        assert "has invoices or payments" in response.json()["detail"]
+        assert client.get(f"{URL}/{party_id}", headers=writer).status_code == 200
+
+
+def test_a_record_added_meanwhile_keeps_the_party(client, db, company, writer, monkeypatch):
+    """The check passes, then the foreign key refuses: the answer is the same clear error."""
+    party_id = create(client, writer).json()["id"]
+    make_invoice(client, writer, party_id)
+    party = get_party(db, company.id, party_id)
+    monkeypatch.setattr(db, "scalar", lambda *args, **kwargs: None)
+    with pytest.raises(PartyInUseError):
+        delete_party(db, party)

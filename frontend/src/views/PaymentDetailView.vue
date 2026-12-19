@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import AppIcon from '../components/AppIcon.vue'
+import PageSkeleton from '../components/PageSkeleton.vue'
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
-import { getPayment, type DuplicateWarning, type Payment } from '../api/finance'
+import { getPayment, type DuplicateWarning, type Payment, METHOD_NAMES } from '../api/finance'
 import DuplicateWarnings from '../components/DuplicateWarnings.vue'
 import { day, money } from '../format'
+import { takeWarnings } from '../ui/invoices'
 
 const route = useRoute()
 const payment = ref<Payment | null>(null)
@@ -13,8 +17,7 @@ const warnings = ref<DuplicateWarning[]>([])
 
 async function load() {
   error.value = null
-  warnings.value = JSON.parse(sessionStorage.getItem('financial-eye.warnings') ?? '[]')
-  sessionStorage.removeItem('financial-eye.warnings')
+  warnings.value = takeWarnings()
   try {
     payment.value = await getPayment(Number(route.params.id))
   } catch (e) {
@@ -22,61 +25,51 @@ async function load() {
   }
 }
 watch(() => route.params.id, load, { immediate: true })
-
-const methodNames: Record<string, string> = {
-  bank: 'Bank transfer',
-  upi: 'UPI',
-  cheque: 'Cheque',
-  card: 'Card',
-  cash: 'Cash',
-}
 </script>
 
 <template>
-  <section class="space-y-4">
-    <RouterLink to="/payments" class="text-sm text-slate-600 underline">← Payments</RouterLink>
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+  <section class="space-y-5">
+    <RouterLink to="/payments" class="back-link"><AppIcon name="back" :size="16" /> Payments</RouterLink>
+    <ErrorNote v-if="error" :text="error" />
 
     <template v-if="payment">
       <DuplicateWarnings :warnings="warnings" kind="payments" :saved="payment.ref_code" />
 
       <div>
-        <h2 class="text-lg font-medium">
-          <span class="font-mono">{{ payment.ref_code }}</span>
-          <span class="ml-2 text-base font-normal text-slate-600">
-            {{ payment.direction === 'in' ? 'received from' : 'paid to' }}
-            <RouterLink :to="`/parties/${payment.party.id}`" class="underline">
-              {{ payment.party.name }}
-            </RouterLink>
-          </span>
-        </h2>
+        <h1 class="page-title font-mono">{{ payment.ref_code }}</h1>
+        <p class="mt-1 text-muted">
+          {{ payment.direction === 'in' ? 'Received from' : 'Paid to' }}
+          <RouterLink :to="`/parties/${payment.party.id}`" class="link">
+            {{ payment.party.name }}
+          </RouterLink>
+        </p>
       </div>
 
-      <dl class="grid gap-4 rounded-lg border border-slate-200 bg-white p-6 text-sm sm:grid-cols-3">
+      <dl class="facts card grid grid-cols-2 gap-5 p-5 sm:grid-cols-3">
         <div>
-          <dt class="text-slate-500">Date</dt>
+          <dt class="text-muted">Date</dt>
           <dd>{{ day(payment.payment_date) }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500">Amount</dt>
-          <dd class="font-medium tabular-nums">{{ money(payment.amount) }}</dd>
+          <dt class="text-muted">Amount</dt>
+          <dd class="text-lg font-semibold tabular-nums">{{ money(payment.amount) }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500">Method</dt>
-          <dd>{{ methodNames[payment.method] }}</dd>
+          <dt class="text-muted">Method</dt>
+          <dd>{{ METHOD_NAMES[payment.method] }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500">Reference</dt>
+          <dt class="text-muted">Reference</dt>
           <dd class="font-mono">{{ payment.external_reference ?? '—' }}</dd>
         </div>
         <div>
-          <dt class="text-slate-500">Unallocated</dt>
-          <dd class="tabular-nums" :class="Number(payment.unallocated) > 0 ? 'text-amber-800' : ''">
+          <dt class="text-muted">Unallocated</dt>
+          <dd class="tabular-nums" :class="Number(payment.unallocated) > 0 ? 'text-warn-text' : ''">
             {{ money(payment.unallocated) }}
           </dd>
         </div>
         <div>
-          <dt class="text-slate-500">Bank statement</dt>
+          <dt class="text-muted">Bank statement</dt>
           <dd>
             <template v-if="payment.bank_transaction">
               matched to
@@ -88,37 +81,38 @@ const methodNames: Record<string, string> = {
         </div>
       </dl>
 
-      <div class="rounded-lg border border-slate-200 bg-white p-6">
-        <h3 class="font-medium">Applied to invoices</h3>
-        <p v-if="payment.allocations.length === 0" class="mt-2 text-sm text-slate-500">
+      <div class="card p-6">
+        <h2 class="card-title">Applied to invoices</h2>
+        <p v-if="payment.allocations.length === 0" class="mt-2 text-muted">
           Not applied to any invoice. An unallocated payment can be an advance, or a payment made
           twice.
         </p>
-        <table v-else class="mt-3 w-full text-left text-sm">
-          <thead class="text-slate-600">
+        <div v-else class="table-wrap mt-3"><table class="table table-flush">
+          <thead>
             <tr>
-              <th class="py-1 font-medium">Invoice</th>
-              <th class="py-1 font-medium">Number</th>
-              <th class="py-1 text-right font-medium">Applied</th>
+              <th>Invoice</th>
+              <th>Number</th>
+              <th class="num">Applied</th>
             </tr>
           </thead>
-          <tbody class="tabular-nums">
+          <tbody>
             <tr v-for="allocation in payment.allocations" :key="allocation.invoice.id">
-              <td class="py-1 font-mono">
-                <RouterLink :to="`/invoices/${allocation.invoice.id}`" class="underline">
+              <td>
+                <RouterLink :to="`/invoices/${allocation.invoice.id}`" class="link ref">
                   {{ allocation.invoice.ref_code }}
                 </RouterLink>
               </td>
-              <td class="py-1">{{ allocation.invoice_number }}</td>
-              <td class="py-1 text-right">{{ money(allocation.amount) }}</td>
+              <td>{{ allocation.invoice_number }}</td>
+              <td class="num">{{ money(allocation.amount) }}</td>
             </tr>
           </tbody>
-        </table>
+        </table></div>
       </div>
 
-      <p v-if="payment.import_batch_id" class="text-xs text-slate-500">
+      <p v-if="payment.import_batch_id" class="text-xs text-muted">
         Imported in import #{{ payment.import_batch_id }}.
       </p>
     </template>
+    <PageSkeleton v-else-if="!error" />
   </section>
 </template>

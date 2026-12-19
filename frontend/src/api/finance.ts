@@ -9,6 +9,14 @@ export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'cancelled'
 export type Direction = 'in' | 'out'
 export type Method = 'bank' | 'upi' | 'cash' | 'cheque' | 'card'
 
+export const METHOD_NAMES: Record<Method, string> = {
+  bank: 'Bank transfer',
+  upi: 'UPI',
+  cheque: 'Cheque',
+  card: 'Card',
+  cash: 'Cash',
+}
+
 export interface PartyRef {
   id: number
   code: string

@@ -1,1 +1,530 @@
 @import 'tailwindcss';
+
+/*
+ * Emerald Ledger. Every colour in the app comes from this file: components use the names
+ * below (bg-surface, text-muted, btn-primary…) and never a raw palette colour.
+ *
+ * Text and background pairs meet WCAG AA (4.5:1) in both modes. Meaning: green is the brand,
+ * so "Paid" is teal; red is overdue, high risk or destructive; amber is medium risk or a warning.
+ * Charts: blue for customers, orange for suppliers, whatever the chart.
+ */
+:root {
+  color-scheme: light;
+
+  --c-page: #f5f8f6;
+  --c-surface: #ffffff;
+  --c-subtle: #eef4f0;
+  --c-line: #dde7e1;
+  --c-line-strong: #bccdc4;
+
+  --c-ink: #10231b;
+  --c-ink2: #3b5147;
+  --c-muted: #5a7166;
+
+  --c-brand: #047857;
+  --c-brand-hover: #065f46;
+  --c-on-brand: #ffffff;
+  --c-brand-soft: #e0f2ea;
+  --c-link: #047857;
+
+  --c-danger: #b42318;
+  --c-danger-hover: #912018;
+  --c-danger-soft: #fdecea;
+  --c-danger-text: #b42318;
+  --c-danger-line: #f3c3bd;
+  --c-warn-soft: #fef3dc;
+  --c-warn-text: #8a4b06;
+  --c-warn-line: #f2d493;
+  --c-info-soft: #e6f0fb;
+  --c-info-text: #155a9c;
+  --c-teal-soft: #dcf2f4;
+  --c-teal-text: #0f5f6b;
+  --c-violet-soft: #efeafb;
+  --c-violet-text: #5b3aa6;
+  --c-neutral-soft: #e9f0ec;
+  --c-neutral-text: #41564c;
+
+  --c-nav: #0b3b2e;
+  --c-nav-active: #14523f;
+  --c-nav-text: #b9d6c9;
+  --c-nav-heading: #86b3a0;
+  --c-nav-line: #1a5240;
+
+  --c-customer: #2a78d6;
+  --c-supplier: #eb6834;
+
+  --shadow-1: 0 1px 2px rgb(16 35 27 / 0.05), 0 1px 1px rgb(16 35 27 / 0.03);
+  --shadow-2: 0 4px 16px -4px rgb(16 35 27 / 0.12), 0 2px 4px rgb(16 35 27 / 0.04);
+  --shadow-3: 0 24px 64px -12px rgb(16 35 27 / 0.35);
+}
+
+/* On screen only: paper is always light, whatever the mode. */
+@media screen {
+  html.dark {
+    color-scheme: dark;
+
+    --c-page: #0a1813;
+    --c-surface: #10251d;
+    --c-subtle: #163026;
+    --c-line: #21402f;
+    --c-line-strong: #375a49;
+
+    --c-ink: #e8f3ed;
+    --c-ink2: #c0d4ca;
+    --c-muted: #93ada0;
+
+    --c-brand: #34d399;
+    --c-brand-hover: #6ee7b7;
+    --c-on-brand: #04231a;
+    --c-brand-soft: #143d2f;
+    --c-link: #4ade9f;
+
+    --c-danger: #c0372b;
+    --c-danger-hover: #a92e23;
+    --c-danger-soft: #3d1a18;
+    --c-danger-text: #ffaaa0;
+    --c-danger-line: #6b2c27;
+    --c-warn-soft: #3a2a0d;
+    --c-warn-text: #f7c66b;
+    --c-warn-line: #64491a;
+    --c-info-soft: #14304a;
+    --c-info-text: #93c5fd;
+    --c-teal-soft: #0f3a40;
+    --c-teal-text: #7fdce6;
+    --c-violet-soft: #2e2450;
+    --c-violet-text: #cbb8ff;
+    --c-neutral-soft: #1d3a2f;
+    --c-neutral-text: #bcd0c6;
+
+    --c-nav: #071410;
+    --c-nav-active: #123a2c;
+    --c-nav-text: #a9c8ba;
+    --c-nav-heading: #7a9c8c;
+    --c-nav-line: #16302a;
+
+    --c-customer: #3987e5;
+    --c-supplier: #d95926;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-2: 0 6px 20px -4px rgb(0 0 0 / 0.5);
+    --shadow-3: 0 24px 64px -12px rgb(0 0 0 / 0.8);
+  }
+}
+
+@theme inline {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  --font-mono: 'Cascadia Mono', ui-monospace, 'SF Mono', Consolas, Menlo, monospace;
+
+  --color-page: var(--c-page);
+  --color-surface: var(--c-surface);
+  --color-subtle: var(--c-subtle);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-ink: var(--c-ink);
+  --color-ink2: var(--c-ink2);
+  --color-muted: var(--c-muted);
+  --color-brand: var(--c-brand);
+  --color-brand-hover: var(--c-brand-hover);
+  --color-on-brand: var(--c-on-brand);
+  --color-brand-soft: var(--c-brand-soft);
+  --color-link: var(--c-link);
+  --color-danger: var(--c-danger);
+  --color-danger-hover: var(--c-danger-hover);
+  --color-danger-soft: var(--c-danger-soft);
+  --color-danger-text: var(--c-danger-text);
+  --color-danger-line: var(--c-danger-line);
+  --color-warn-soft: var(--c-warn-soft);
+  --color-warn-text: var(--c-warn-text);
+  --color-warn-line: var(--c-warn-line);
+  --color-info-soft: var(--c-info-soft);
+  --color-info-text: var(--c-info-text);
+  --color-teal-soft: var(--c-teal-soft);
+  --color-teal-text: var(--c-teal-text);
+  --color-violet-soft: var(--c-violet-soft);
+  --color-violet-text: var(--c-violet-text);
+  --color-neutral-soft: var(--c-neutral-soft);
+  --color-neutral-text: var(--c-neutral-text);
+  --color-nav: var(--c-nav);
+  --color-nav-active: var(--c-nav-active);
+  --color-nav-text: var(--c-nav-text);
+  --color-nav-heading: var(--c-nav-heading);
+  --color-nav-line: var(--c-nav-line);
+  --color-customer: var(--c-customer);
+  --color-supplier: var(--c-supplier);
+}
+
+@layer base {
+  html {
+    background: var(--c-page);
+    color: var(--c-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply font-sans text-sm leading-relaxed;
+  }
+  button:not(:disabled),
+  select:not(:disabled),
+  [role='button'] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-brand);
+    outline-offset: 2px;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--c-brand);
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+  ::placeholder {
+    color: var(--c-muted);
+    opacity: 1;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--c-brand) 25%, transparent);
+  }
+}
+
+@layer components {
+  /* ---------- text ---------- */
+  .page-title {
+    @apply font-display text-2xl leading-tight font-semibold tracking-tight text-ink;
+  }
+  .page-note {
+    @apply mt-1 max-w-3xl text-muted;
+  }
+  .card-title {
+    @apply font-display text-base font-semibold text-ink;
+  }
+  .ref {
+    @apply font-mono text-[0.8125rem] whitespace-nowrap;
+  }
+  .link {
+    @apply font-medium text-link underline-offset-4 hover:underline;
+  }
+  .back-link {
+    @apply inline-flex items-center gap-1.5 text-muted transition-colors hover:text-ink;
+  }
+
+  /* ---------- surfaces ---------- */
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+    box-shadow: var(--shadow-1);
+  }
+  .card-link {
+    @apply transition duration-150 hover:-translate-y-0.5 hover:border-line-strong;
+  }
+  .card-link:hover {
+    box-shadow: var(--shadow-2);
+  }
+  .popover {
+    @apply rounded-xl border border-line bg-surface;
+    box-shadow: var(--shadow-2);
+  }
+
+  /* ---------- buttons ---------- */
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-transparent px-3.5 text-sm font-medium whitespace-nowrap transition-colors duration-150 select-none disabled:cursor-not-allowed disabled:opacity-45;
+  }
+  .btn-primary {
+    @apply bg-brand text-on-brand;
+  }
+  .btn-primary:not(:disabled):hover {
+    @apply bg-brand-hover;
+  }
+  .btn-secondary {
+    @apply border-line-strong bg-surface text-ink;
+  }
+  .btn-secondary:not(:disabled):hover {
+    @apply bg-subtle;
+  }
+  .btn-ghost {
+    @apply text-ink2;
+  }
+  .btn-ghost:not(:disabled):hover {
+    @apply bg-subtle text-ink;
+  }
+  .btn-danger {
+    @apply bg-danger text-white;
+  }
+  .btn-danger:not(:disabled):hover {
+    @apply bg-danger-hover;
+  }
+  .btn-danger-quiet {
+    @apply border-danger-line bg-surface text-danger-text;
+  }
+  .btn-danger-quiet:not(:disabled):hover {
+    @apply bg-danger-soft;
+  }
+  .btn-icon {
+    @apply inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-35;
+  }
+  .btn-icon:not(:disabled):hover {
+    @apply bg-subtle text-ink;
+  }
+  .btn-icon-danger:not(:disabled):hover {
+    @apply bg-danger-soft text-danger-text;
+  }
+
+  /* ---------- forms ---------- */
+  .field {
+    @apply flex min-w-0 flex-col gap-1.5;
+  }
+  .field-label {
+    @apply font-medium text-ink2;
+  }
+  .optional {
+    @apply font-normal text-muted;
+  }
+  .input {
+    @apply h-9 w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink transition-[border-color,box-shadow] duration-150 outline-none disabled:cursor-not-allowed disabled:bg-subtle disabled:text-muted;
+  }
+  textarea.input {
+    @apply h-auto py-2 leading-relaxed;
+  }
+  .input:not(:disabled):hover {
+    border-color: var(--c-muted);
+  }
+  .input:focus {
+    border-color: var(--c-brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-brand) 18%, transparent);
+  }
+  .input-auto {
+    @apply w-auto;
+  }
+  select.input {
+    @apply appearance-none pr-9;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--c-muted) 50%),
+      linear-gradient(135deg, var(--c-muted) 50%, transparent 50%);
+    background-position:
+      right 1.05rem center,
+      right 0.75rem center;
+    background-size: 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+  }
+
+  /* label inside the box like a placeholder; it moves up when the box is used */
+  .float-field {
+    @apply relative block;
+  }
+  .float-field input {
+    @apply h-14 w-full rounded-xl border border-line-strong bg-surface px-4 pt-5 pb-1.5 text-base text-ink transition-[border-color,box-shadow] duration-150 outline-none;
+  }
+  .float-field input:hover {
+    border-color: var(--c-muted);
+  }
+  .float-field input:focus {
+    border-color: var(--c-brand);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--c-brand) 16%, transparent);
+  }
+  .float-field input::placeholder {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .float-field input:focus::placeholder {
+    opacity: 0.8;
+  }
+  .float-field span {
+    @apply pointer-events-none absolute top-1/2 left-4 origin-left -translate-y-1/2 text-base text-muted transition-all duration-150;
+  }
+  .float-field input:focus + span,
+  .float-field input:not(:placeholder-shown) + span,
+  .float-field input:autofill + span {
+    @apply top-4 text-xs font-medium;
+  }
+  .float-field input:focus + span {
+    color: var(--c-link);
+  }
+
+  /* ---------- segmented choice (tabs) ---------- */
+  .segmented {
+    @apply inline-flex h-9 items-center gap-0.5 rounded-lg border border-line bg-subtle p-0.5;
+  }
+  .segmented button {
+    @apply h-full rounded-md px-3 font-medium whitespace-nowrap text-muted transition-colors duration-150 hover:text-ink;
+  }
+  .segmented button[aria-selected='true'],
+  .segmented button[aria-pressed='true'] {
+    @apply bg-surface text-ink;
+    box-shadow: var(--shadow-1), 0 0 0 1px var(--c-line);
+  }
+
+  /* ---------- badges ---------- */
+  .badge {
+    @apply inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap;
+  }
+  .badge-dot::before {
+    content: '';
+    @apply size-1.5 rounded-full bg-current;
+  }
+  .badge-red {
+    @apply bg-danger-soft text-danger-text;
+  }
+  .badge-amber {
+    @apply bg-warn-soft text-warn-text;
+  }
+  .badge-blue {
+    @apply bg-info-soft text-info-text;
+  }
+  .badge-teal {
+    @apply bg-teal-soft text-teal-text;
+  }
+  .badge-violet {
+    @apply bg-violet-soft text-violet-text;
+  }
+  .badge-neutral {
+    @apply bg-neutral-soft text-neutral-text;
+  }
+
+  /* ---------- messages ---------- */
+  .notice {
+    @apply flex gap-3 rounded-xl border px-4 py-3;
+  }
+  .notice-error {
+    @apply border-danger-line bg-danger-soft text-danger-text;
+  }
+  .notice-warn {
+    @apply border-warn-line bg-warn-soft text-warn-text;
+  }
+  .notice-info {
+    @apply border-transparent bg-info-soft text-info-text;
+  }
+
+  /* ---------- tables ---------- */
+  .table-wrap {
+    @apply relative overflow-x-auto; /* relative: hidden labels inside must scroll with it */
+  }
+  .table {
+    @apply w-full text-left text-sm;
+  }
+  .table th {
+    @apply border-b border-line px-4 py-2.5 text-xs font-medium whitespace-nowrap text-muted;
+  }
+  .table td {
+    @apply border-b border-line px-4 py-3 align-middle;
+  }
+  .table :is(th, td):first-child {
+    @apply pl-5;
+  }
+  .table :is(th, td):last-child {
+    @apply pr-5;
+  }
+  .table tbody:last-child tr:last-child > * {
+    @apply border-b-0;
+  }
+  /* lists with many columns scroll sideways on a phone instead of squeezing the words */
+  .table-wide {
+    @apply min-w-[60rem] lg:min-w-0;
+  }
+  .table tbody tr {
+    @apply transition-colors duration-100;
+  }
+  .table-hover tbody tr:hover {
+    @apply bg-subtle/60;
+  }
+  .table .num {
+    @apply text-right whitespace-nowrap tabular-nums;
+  }
+  .table .actions {
+    @apply w-px py-1.5 text-right whitespace-nowrap;
+  }
+  .table-compact td {
+    @apply py-2;
+  }
+  /* inside a padded card: the outer columns line up with the card's text */
+  .table-flush :is(th, td):first-child {
+    @apply pl-0;
+  }
+  .table-flush :is(th, td):last-child {
+    @apply pr-0;
+  }
+
+  /* ---------- facts: label above value ---------- */
+  .facts dt {
+    @apply text-xs text-muted;
+  }
+  .facts dd {
+    @apply mt-0.5;
+  }
+
+  /* ---------- loading ---------- */
+  .skeleton {
+    @apply animate-pulse rounded-md bg-neutral-soft;
+  }
+}
+
+/* ---------- dialogs ---------- */
+dialog.dialog {
+  margin: auto;
+  width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: 1rem;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  box-shadow: var(--shadow-3);
+}
+dialog.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: rise 0.18s ease-out;
+}
+dialog.dialog::backdrop {
+  background: rgb(4 20 14 / 0.55);
+  backdrop-filter: blur(2px);
+  animation: fade 0.18s ease-out;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- paper: only the page's content, no frame around it ---------- */
+@media print {
+  .app-chrome {
+    display: none !important;
+  }
+  html,
+  body,
+  .app-main {
+    background: white !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .report .card {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .report a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .report section {
+    break-inside: avoid;
+  }
+}

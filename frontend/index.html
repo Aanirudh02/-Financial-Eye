@@ -4,7 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Financial Eye</title>
+    <script>
+      // Before the first paint, so a dark page never flashes white. Keep in step with src/ui/theme.ts.
+      ;(function () {
+        var choice = null
+        try {
+          choice = localStorage.getItem('financial-eye.theme')
+        } catch (e) {}
+        var dark =
+          choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

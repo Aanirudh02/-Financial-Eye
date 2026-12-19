@@ -20,27 +20,27 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <section class="rounded-lg border border-slate-200 bg-white p-6" aria-live="polite">
+  <section class="card p-6" aria-live="polite">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-medium">
-        {{ entityLabel }}: <span class="font-normal text-slate-600">{{ result.file_name }}</span>
-      </h3>
+      <h2 class="card-title">
+        {{ entityLabel }}: <span class="font-normal text-muted">{{ result.file_name }}</span>
+      </h2>
       <StatusBadge :status="result.status" />
     </div>
-    <p class="mt-2 text-sm">{{ summary }}</p>
+    <p class="mt-2">{{ summary }}</p>
 
-    <dl class="mt-4 grid grid-cols-3 gap-4 text-sm sm:max-w-md">
+    <dl class="facts mt-4 grid grid-cols-3 gap-4 sm:max-w-md">
       <div>
-        <dt class="text-slate-500">Rows in file</dt>
-        <dd class="text-lg font-medium">{{ result.rows_total }}</dd>
+        <dt class="text-muted">Rows in file</dt>
+        <dd class="text-lg font-semibold">{{ result.rows_total }}</dd>
       </div>
       <div>
-        <dt class="text-slate-500">Imported</dt>
-        <dd class="text-lg font-medium text-green-700">{{ result.rows_imported }}</dd>
+        <dt class="text-muted">Imported</dt>
+        <dd class="text-lg font-semibold">{{ result.rows_imported }}</dd>
       </div>
       <div>
-        <dt class="text-slate-500">Not imported</dt>
-        <dd class="text-lg font-medium" :class="result.rows_failed ? 'text-red-700' : ''">
+        <dt class="text-muted">Not imported</dt>
+        <dd class="text-lg font-semibold" :class="result.rows_failed ? 'text-danger-text' : ''">
           {{ result.rows_failed }}
         </dd>
       </div>
@@ -48,35 +48,34 @@ const summary = computed(() => {
 
     <p
       v-if="result.status === 'completed_with_errors'"
-      class="mt-4 rounded bg-amber-50 p-3 text-sm text-amber-900"
+      class="notice notice-warn mt-4"
     >
       To add the skipped rows, upload a file containing only those rows, corrected. Uploading the
       whole file again would import the other rows a second time.
     </p>
 
-    <div v-if="result.errors.length" class="mt-4 max-h-96 overflow-auto rounded border border-slate-200">
-      <table class="w-full text-left text-sm">
-        <thead class="sticky top-0 bg-slate-50 text-slate-600">
+    <div v-if="result.errors.length" class="mt-4 max-h-96 overflow-auto rounded-xl border border-line">
+      <table class="table">
+        <thead class="sticky top-0 bg-surface">
           <tr>
-            <th class="px-3 py-2 font-medium">Row</th>
-            <th class="px-3 py-2 font-medium">Column</th>
-            <th class="px-3 py-2 font-medium">Problem</th>
+            <th>Row</th>
+            <th>Column</th>
+            <th>Problem</th>
           </tr>
         </thead>
         <tbody>
           <tr
             v-for="(error, index) in result.errors"
             :key="index"
-            class="border-t border-slate-100"
           >
-            <td class="px-3 py-1.5 font-mono">{{ error.row ?? '—' }}</td>
-            <td class="px-3 py-1.5 font-mono">{{ error.column ?? '—' }}</td>
-            <td class="px-3 py-1.5">{{ error.message }}</td>
+            <td class="ref">{{ error.row ?? '—' }}</td>
+            <td class="ref">{{ error.column ?? '—' }}</td>
+            <td>{{ error.message }}</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p v-if="result.errors.length" class="mt-2 text-xs text-slate-500">
+    <p v-if="result.errors.length" class="mt-2 text-xs text-muted">
       Row numbers are as shown in Excel: the header is row 1.
     </p>
   </section>

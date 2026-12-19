@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import AppIcon from '../components/AppIcon.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
 import {
   createPayment,
@@ -11,6 +13,8 @@ import {
 } from '../api/finance'
 import PartyPicker from '../components/PartyPicker.vue'
 import { day, isoToday, money } from '../format'
+import { toast } from '../ui/feedback'
+import { keepWarnings } from '../ui/invoices'
 
 const route = useRoute()
 const router = useRouter()
@@ -64,6 +68,7 @@ async function loadOpenInvoices() {
 watch(partyId, loadOpenInvoices, { immediate: true })
 
 function chooseDirection(choice: Direction) {
+  if (choice === direction.value) return
   direction.value = choice
   partyId.value = null
 }
@@ -123,7 +128,8 @@ async function submit() {
         .filter(([, amount]) => toPaise(amount) > 0)
         .map(([id, amount]) => ({ invoice_id: Number(id), amount: fromPaise(toPaise(amount)) })),
     })
-    sessionStorage.setItem('financial-eye.warnings', JSON.stringify(saved.warnings))
+    keepWarnings(saved.warnings)
+    toast(`${saved.payment.ref_code} is saved.`)
     await router.push(`/payments/${saved.payment.id}`)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Could not save the payment'
@@ -139,109 +145,108 @@ const methods: { value: Method; label: string }[] = [
   { value: 'card', label: 'Card' },
   { value: 'cash', label: 'Cash' },
 ]
-
-const input =
-  'mt-1 w-full rounded border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none'
 </script>
 
 <template>
-  <section class="space-y-4">
-    <RouterLink to="/payments" class="text-sm text-slate-600 underline">← Payments</RouterLink>
+  <section class="mx-auto max-w-5xl space-y-5">
+    <RouterLink to="/payments" class="back-link"><AppIcon name="back" :size="16" /> Payments</RouterLink>
 
-    <form class="space-y-6 rounded-lg border border-slate-200 bg-white p-6" @submit.prevent="submit">
-      <h2 class="text-lg font-medium">
-        {{ direction === 'in' ? 'Record money received' : 'Record money paid' }}
-      </h2>
+    <h1 class="page-title">
+      {{ direction === 'in' ? 'Record money received' : 'Record money paid' }}
+    </h1>
 
+    <form class="card space-y-6 p-6" @submit.prevent="submit">
       <div class="grid gap-4 sm:grid-cols-2">
-        <fieldset class="text-sm sm:col-span-2">
-          <legend class="text-slate-700">Direction</legend>
-          <div class="mt-1 flex gap-4">
-            <label class="flex items-center gap-2">
-              <input type="radio" :checked="direction === 'in'" @change="chooseDirection('in')" />
-              Received from a customer
-            </label>
-            <label class="flex items-center gap-2">
-              <input type="radio" :checked="direction === 'out'" @change="chooseDirection('out')" />
-              Paid to a supplier
-            </label>
+        <div class="field sm:col-span-2">
+          <span class="field-label">Direction</span>
+          <div class="segmented self-start" role="group" aria-label="Direction">
+            <button type="button" :aria-pressed="direction === 'in'" @click="chooseDirection('in')">
+              Received
+            </button>
+            <button type="button" :aria-pressed="direction === 'out'" @click="chooseDirection('out')">
+              Paid
+            </button>
           </div>
-        </fieldset>
-        <div class="text-sm sm:col-span-2">
-          <span class="text-slate-700">{{ direction === 'in' ? 'Customer' : 'Supplier' }}</span>
+        </div>
+        <div class="field sm:col-span-2">
+          <span class="field-label">{{ direction === 'in' ? 'Customer' : 'Supplier' }}</span>
           <PartyPicker v-model="partyId" :type="direction === 'in' ? 'customer' : 'supplier'" />
         </div>
-        <label class="block text-sm">
-          <span class="text-slate-700">Date</span>
-          <input v-model="form.payment_date" type="date" required :class="input" />
+        <label class="field">
+          <span class="field-label">Date</span>
+          <input v-model="form.payment_date" type="date" required class="input" />
         </label>
-        <label class="block text-sm">
-          <span class="text-slate-700">Amount (₹)</span>
+        <label class="field">
+          <span class="field-label">Amount (₹)</span>
           <input
             v-model="form.amount"
             type="number"
             min="0.01"
             step="0.01"
             required
-            :class="input"
+            placeholder="0.00"
+            class="input"
           />
         </label>
-        <label class="block text-sm">
-          <span class="text-slate-700">Method</span>
-          <select v-model="form.method" :class="input">
+        <label class="field">
+          <span class="field-label">Method</span>
+          <select v-model="form.method" class="input">
             <option v-for="m in methods" :key="m.value" :value="m.value">{{ m.label }}</option>
           </select>
         </label>
-        <label class="block text-sm">
-          <span class="text-slate-700">
-            Reference <span class="text-slate-400">(UTR, UPI or cheque number)</span>
+        <label class="field">
+          <span class="field-label">
+            Reference <span class="optional">(optional)</span>
           </span>
-          <input v-model="form.external_reference" maxlength="64" :class="input" />
+          <input
+            v-model="form.external_reference"
+            maxlength="64"
+            placeholder="UTR, UPI or cheque number"
+            class="input"
+          />
         </label>
       </div>
 
       <div v-if="partyId !== null">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-medium">Apply to open invoices</h3>
+          <h2 class="card-title">Apply to open invoices</h2>
           <button
             v-if="openInvoices.length"
             type="button"
             :disabled="!form.amount"
-            class="text-sm text-slate-700 underline disabled:opacity-40"
+            class="btn btn-ghost !text-link"
             @click="fillOldestFirst"
           >
             Fill oldest first
           </button>
         </div>
-        <p v-if="invoicesError" role="alert" class="mt-2 text-sm text-red-700">
-          {{ invoicesError }}
-        </p>
-        <p v-else-if="loadingInvoices" class="mt-2 text-sm text-slate-500">Loading…</p>
-        <p v-else-if="openInvoices.length === 0" class="mt-2 text-sm text-slate-500">
+        <ErrorNote v-if="invoicesError" :text="invoicesError" />
+        <p v-else-if="loadingInvoices" class="mt-2 text-muted">Loading…</p>
+        <p v-else-if="openInvoices.length === 0" class="mt-2 text-muted">
           This party has no open invoices. The payment will be saved as unallocated.
         </p>
-        <table v-else class="mt-2 w-full text-left text-sm">
-          <thead class="text-slate-600">
+        <div v-else class="table-wrap mt-3"><table class="table table-flush">
+          <thead>
             <tr>
-              <th class="py-1 font-medium">Invoice</th>
-              <th class="py-1 font-medium">Date</th>
-              <th class="py-1 font-medium">Due</th>
-              <th class="py-1 text-right font-medium">Balance</th>
-              <th class="w-40 py-1 pl-4 font-medium">Apply (₹)</th>
+              <th>Invoice</th>
+              <th>Date</th>
+              <th>Due</th>
+              <th class="num">Balance</th>
+              <th class="w-40">Apply (₹)</th>
             </tr>
           </thead>
-          <tbody class="tabular-nums">
+          <tbody>
             <tr v-for="invoice in openInvoices" :key="invoice.id">
-              <td class="py-1">
-                <span class="font-mono">{{ invoice.ref_code }}</span>
-                <span class="ml-2 text-slate-500">{{ invoice.invoice_number }}</span>
+              <td>
+                <span class="ref">{{ invoice.ref_code }}</span>
+                <span class="block text-xs text-muted">{{ invoice.invoice_number }}</span>
               </td>
-              <td class="py-1">{{ day(invoice.invoice_date) }}</td>
-              <td class="py-1" :class="invoice.is_overdue ? 'text-red-700' : ''">
+              <td>{{ day(invoice.invoice_date) }}</td>
+              <td :class="invoice.is_overdue ? 'text-danger-text' : ''">
                 {{ day(invoice.due_date) }}
               </td>
-              <td class="py-1 text-right">{{ money(invoice.balance) }}</td>
-              <td class="py-1 pl-4">
+              <td class="num">{{ money(invoice.balance) }}</td>
+              <td>
                 <input
                   v-model="applied[invoice.id]"
                   type="number"
@@ -249,35 +254,26 @@ const input =
                   step="0.01"
                   :max="invoice.balance"
                   :aria-label="`Amount to apply to ${invoice.ref_code}`"
-                  class="w-full rounded border border-slate-300 px-2 py-1 focus:border-slate-500 focus:outline-none"
+                  class="input"
                 />
               </td>
             </tr>
           </tbody>
-        </table>
-        <p class="mt-3 text-sm tabular-nums text-slate-700">
+        </table></div>
+        <p class="mt-3 text-right tabular-nums text-ink2">
           Applied {{ money(fromPaise(allocatedPaise)) }} · Unallocated
           {{ money(fromPaise(Math.max(0, unallocatedPaise))) }}
         </p>
-        <p v-if="problem" class="mt-1 text-sm text-amber-800">{{ problem }}</p>
+        <p v-if="problem" class="notice notice-warn mt-2">{{ problem }}</p>
       </div>
 
-      <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+      <ErrorNote v-if="error" :text="error" />
 
-      <div class="flex gap-3">
-        <button
-          type="submit"
-          :disabled="busy"
-          class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-        >
+      <div class="flex justify-end gap-2">
+        <RouterLink to="/payments" class="btn btn-secondary">Cancel</RouterLink>
+        <button type="submit" :disabled="busy" class="btn btn-primary">
           {{ busy ? 'Saving…' : 'Save payment' }}
         </button>
-        <RouterLink
-          to="/payments"
-          class="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50"
-        >
-          Cancel
-        </RouterLink>
       </div>
     </form>
   </section>

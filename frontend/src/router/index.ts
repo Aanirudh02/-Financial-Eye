@@ -14,6 +14,7 @@ import InvoiceFormView from '../views/InvoiceFormView.vue'
 import InvoicesView from '../views/InvoicesView.vue'
 import LoginView from '../views/LoginView.vue'
 import NoCompanyView from '../views/NoCompanyView.vue'
+import NotFoundView from '../views/NotFoundView.vue'
 import PartiesView from '../views/PartiesView.vue'
 import PartyDetailView from '../views/PartyDetailView.vue'
 import PaymentDetailView from '../views/PaymentDetailView.vue'
@@ -33,6 +34,8 @@ declare module 'vue-router' {
 
 export const router = createRouter({
   history: createWebHistory(),
+  // a new page starts at the top, Back returns to where you were; a filter change stays put
+  scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path ? false : { top: 0 }),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/', name: 'home', component: DashboardView },
@@ -44,12 +47,8 @@ export const router = createRouter({
       meta: { writer: true },
     },
     { path: '/invoices/:id(\\d+)', name: 'invoice', component: InvoiceDetailView },
-    {
-      path: '/invoices/:id(\\d+)/edit',
-      name: 'invoice-edit',
-      component: InvoiceFormView,
-      meta: { writer: true },
-    },
+    // editing is a dialog on the invoice's page; old links still lead there
+    { path: '/invoices/:id(\\d+)/edit', redirect: (to) => `/invoices/${to.params.id}` },
     { path: '/payments', name: 'payments', component: PaymentsView },
     {
       path: '/payments/new',
@@ -74,6 +73,7 @@ export const router = createRouter({
       component: NoCompanyView,
       meta: { anyCompany: true },
     },
+    { path: '/:rest(.*)*', name: 'not-found', component: NotFoundView, meta: { anyCompany: true } },
   ],
 })
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { ApiError } from '../api/client'
+import ErrorNote from './ErrorNote.vue'
 import { createParty, updateParty, type Party, type PartyType } from '../api/parties'
 
 const props = defineProps<{
@@ -50,70 +51,71 @@ async function submit() {
   }
 }
 
-const input =
-  'mt-1 w-full rounded border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500'
 </script>
 
 <template>
-  <form class="rounded-lg border border-slate-200 bg-white p-6" @submit.prevent="submit">
-    <h3 class="font-medium">{{ party ? `Edit ${party.code}` : 'New party' }}</h3>
-
-    <div class="mt-4 grid gap-4 sm:grid-cols-2">
-      <label class="block text-sm">
-        <span class="text-slate-700">Type</span>
-        <select v-model="form.party_type" :disabled="!!party" :class="input">
+  <form @submit.prevent="submit">
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="field">
+        <span class="field-label">Type</span>
+        <select v-model="form.party_type" :disabled="!!party" class="input">
           <option value="customer">Customer</option>
           <option value="supplier">Supplier</option>
         </select>
       </label>
-      <label class="block text-sm">
-        <span class="text-slate-700">Code</span>
+      <label class="field">
+        <span class="field-label">Code</span>
         <input
           v-model="form.code"
           :disabled="!!party"
+          :autofocus="!party"
           required
           maxlength="32"
           placeholder="C001"
-          :class="input"
+          class="input"
         />
       </label>
-      <label class="block text-sm sm:col-span-2">
-        <span class="text-slate-700">Name</span>
-        <input v-model="form.name" required maxlength="200" :class="input" />
+      <label class="field sm:col-span-2">
+        <span class="field-label">Name</span>
+        <input
+          v-model="form.name"
+          :autofocus="!!party"
+          required
+          maxlength="200"
+          placeholder="Sharma Electricals"
+          class="input"
+        />
       </label>
-      <label class="block text-sm">
-        <span class="text-slate-700">Tax ID <span class="text-slate-400">(optional)</span></span>
-        <input v-model="form.tax_id" maxlength="32" :class="input" />
+      <label class="field">
+        <span class="field-label">Tax ID <span class="optional">(optional)</span></span>
+        <input v-model="form.tax_id" maxlength="32" placeholder="GSTIN or similar" class="input" />
       </label>
-      <label class="block text-sm">
-        <span class="text-slate-700">Phone <span class="text-slate-400">(optional)</span></span>
-        <input v-model="form.phone" maxlength="32" :class="input" />
+      <label class="field">
+        <span class="field-label">Phone <span class="optional">(optional)</span></span>
+        <input v-model="form.phone" maxlength="32" placeholder="+91 98765 43210" class="input" />
       </label>
-      <label class="block text-sm sm:col-span-2">
-        <span class="text-slate-700">Email <span class="text-slate-400">(optional)</span></span>
-        <input v-model="form.email" type="email" maxlength="254" :class="input" />
+      <label class="field sm:col-span-2">
+        <span class="field-label">Email <span class="optional">(optional)</span></span>
+        <input
+          v-model="form.email"
+          type="email"
+          maxlength="254"
+          placeholder="accounts@company.com"
+          class="input"
+        />
       </label>
     </div>
-    <p v-if="party" class="mt-2 text-xs text-slate-500">
+    <p v-if="party" class="mt-3 text-xs text-muted">
       Type and code cannot change after creation, because invoices and imports refer to them.
     </p>
+    <ErrorNote v-if="error" :text="error" class="mt-4" />
 
-    <p v-if="error" role="alert" class="mt-4 text-sm text-red-700">{{ error }}</p>
-
-    <div class="mt-6 flex gap-3">
-      <button
-        type="submit"
-        :disabled="busy"
-        class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-      >
-        {{ busy ? 'Saving…' : 'Save' }}
-      </button>
-      <button
-        type="button"
-        class="rounded border border-slate-300 px-4 py-2 text-sm hover:bg-slate-50"
-        @click="emit('cancel')"
-      >
+    <div class="mt-6 flex justify-end gap-2">
+      <button type="button" class="btn btn-secondary" :disabled="busy" @click="emit('cancel')">
         Cancel
+      </button>
+      <button type="submit" :disabled="busy" class="btn btn-primary">
+        {{ busy ? 'Saving…' : party ? 'Save changes' : 'Add party' }}
       </button>
     </div>
   </form>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import AppIcon from '../components/AppIcon.vue'
 import { onMounted, ref } from 'vue'
 import { askAssistant, assistantStatus, type AiResult, type AssistantStatus } from '../api/ai'
+import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
 import AiText from '../components/AiText.vue'
 
@@ -50,56 +52,48 @@ async function ask() {
 </script>
 
 <template>
-  <section class="space-y-4">
+  <section class="mx-auto max-w-4xl space-y-5">
     <div>
-      <h2 class="text-lg font-medium">Assistant</h2>
-      <p class="text-sm text-slate-600">
+      <h1 class="page-title">Assistant</h1>
+      <p class="page-note">
         Ask about this company's sales, purchases, balances, parties and alerts. The answer uses
         only figures looked up in this company's records, and is checked before it is shown.
       </p>
     </div>
 
-    <p
-      v-if="status && !status.available"
-      class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-    >
+    <p v-if="status && !status.available" class="notice notice-warn">
+      <AppIcon name="info" class="mt-0.5" />
       AI is not set up on this server, so questions are off. Explanations and reports still work
       with standard texts.
     </p>
 
-    <form
-      v-if="status?.available"
-      class="space-y-2 rounded-lg border border-slate-200 bg-white p-6"
-      @submit.prevent="ask"
-    >
-      <label class="flex flex-col gap-1 text-sm">
-        <span class="text-slate-600">Your question</span>
+    <form v-if="status?.available" class="card p-5" @submit.prevent="ask">
+      <label>
+        <span class="sr-only">Your question</span>
         <textarea
           v-model="question"
-          rows="2"
+          rows="3"
           maxlength="500"
-          class="rounded border border-slate-300 px-2 py-1.5"
+          placeholder="Ask a question about this company's records"
+          class="input !px-4 !py-3 !text-base"
           @keydown.enter.exact.prevent="ask"
         />
       </label>
-      <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <button
-          :disabled="asking || question.trim().length < 3"
-          class="rounded bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-700 disabled:opacity-40"
-        >
-          {{ asking ? 'Thinking…' : 'Ask' }}
-        </button>
-        <span class="text-xs text-slate-500">
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <span class="text-xs text-muted">
           {{ status.used_today }} of {{ status.daily_cap }} AI requests used today ·
           {{ status.model }}
         </span>
+        <button :disabled="asking || question.trim().length < 3" class="btn btn-primary">
+          <AppIcon name="spark" :size="16" /> {{ asking ? 'Thinking…' : 'Ask' }}
+        </button>
       </div>
-      <div class="flex flex-wrap gap-2 pt-1">
+      <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
         <button
           v-for="example in EXAMPLES"
           :key="example"
           type="button"
-          class="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
+          class="rounded-full border border-line px-3 py-1.5 text-left text-ink2 transition-colors hover:border-line-strong hover:bg-subtle"
           @click="question = example"
         >
           {{ example }}
@@ -107,17 +101,21 @@ async function ask() {
       </div>
     </form>
 
-    <p v-if="asking" class="text-sm text-slate-500">
-      Looking up the figures and checking the answer; this can take up to a minute.
-    </p>
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+    <div v-if="asking" role="status" class="card space-y-3 p-5">
+      <p class="text-muted">
+        Looking up the figures and checking the answer; this can take up to a minute.
+      </p>
+      <div class="skeleton h-4 w-3/4" />
+      <div class="skeleton h-4 w-1/2" />
+    </div>
+    <ErrorNote v-if="error" :text="error" />
 
     <article
       v-for="(exchange, index) in exchanges"
       :key="exchanges.length - index"
-      class="space-y-3 rounded-lg border border-slate-200 bg-white p-6"
+      class="card space-y-3 p-6"
     >
-      <p class="font-medium">{{ exchange.question }}</p>
+      <h2 class="card-title">{{ exchange.question }}</h2>
       <AiText :result="exchange.answer" />
     </article>
   </section>

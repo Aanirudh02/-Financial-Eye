@@ -17,9 +17,13 @@ import {
   type MonthFigures,
   type TopParty,
 } from '../api/finance'
+import AppIcon from '../components/AppIcon.vue'
+import ErrorNote from '../components/ErrorNote.vue'
+import PageSkeleton from '../components/PageSkeleton.vue'
 import TrendChart from '../components/TrendChart.vue'
-import { day, isoToday, money, month } from '../format'
+import { day, isoToday, money, moneyWhole, month } from '../format'
 import { useAuthStore } from '../stores/auth'
+import type { IconName } from '../ui/icons'
 
 const auth = useAuthStore()
 /** "all": every company the user belongs to, added up (read-only, only with two or more). */
@@ -135,99 +139,94 @@ const rangeQuery = computed(() => ({
 
 interface Tile {
   label: string
+  icon: IconName
   value: string
   note: string
-  to?: RouteLocationRaw
-  alert?: boolean
-}
-
-/** Lists belong to one company, so the added-up figures do not link anywhere. */
-function linked(tiles: Tile[]): Tile[] {
-  return consolidated.value ? tiles.map((tile) => ({ ...tile, to: undefined })) : tiles
+  to: RouteLocationRaw
 }
 
 const flowTiles = computed<Tile[]>(() => {
   const s = summary.value
   if (!s) return []
-  return linked([
+  return [
     {
       label: 'Sales',
-      value: money(s.sales_total),
-      note: `${s.sales_count} invoices`,
+      icon: 'sales',
+      value: s.sales_total,
+      note: `${s.sales_count.toLocaleString('en-IN')} invoices`,
       to: { name: 'invoices', query: { type: 'sales', ...rangeQuery.value } },
     },
     {
       label: 'Purchases',
-      value: money(s.purchases_total),
-      note: `${s.purchases_count} invoices`,
+      icon: 'purchases',
+      value: s.purchases_total,
+      note: `${s.purchases_count.toLocaleString('en-IN')} invoices`,
       to: { name: 'invoices', query: { type: 'purchase', ...rangeQuery.value } },
     },
     {
       label: 'Money received',
-      value: money(s.received_total),
+      icon: 'moneyIn',
+      value: s.received_total,
       note: 'from customers',
       to: { name: 'payments', query: { direction: 'in', ...rangeQuery.value } },
     },
     {
       label: 'Money paid',
-      value: money(s.paid_total),
+      icon: 'moneyOut',
+      value: s.paid_total,
       note: 'to suppliers',
       to: { name: 'payments', query: { direction: 'out', ...rangeQuery.value } },
     },
-  ])
+  ]
 })
 
-const balanceTiles = computed<Tile[]>(() => {
+interface Balance {
+  label: string
+  note: string
+  total: string
+  overdue: string
+  overdueCount: number
+  /** overdue as a share of the total, 0 to 100 */
+  share: number
+  unallocated: string
+  links: { total: RouteLocationRaw; overdue: RouteLocationRaw; unallocated: RouteLocationRaw }
+}
+
+const balances = computed<Balance[]>(() => {
   const s = summary.value
   if (!s) return []
-  return linked([
+  const share = (part: string, whole: string) =>
+    Number(whole) > 0 ? Math.min(100, (Number(part) / Number(whole)) * 100) : 0
+  const links = (type: 'sales' | 'purchase', direction: 'in' | 'out') => ({
+    total: { name: 'invoices', query: { type, status: 'open', sort: 'due_date' } },
+    overdue: { name: 'invoices', query: { type, overdue: 'true', sort: 'due_date' } },
+    unallocated: { name: 'payments', query: { direction, unallocated: 'true' } },
+  })
+  return [
     {
       label: 'Receivables',
-      value: money(s.receivables),
       note: 'owed to us',
-      to: { name: 'invoices', query: { type: 'sales', status: 'open', sort: 'due_date' } },
-    },
-    {
-      label: 'Overdue receivables',
-      value: money(s.overdue_receivables),
-      note: `${s.overdue_sales_count} invoices past due`,
-      to: { name: 'invoices', query: { type: 'sales', overdue: 'true', sort: 'due_date' } },
-      alert: Number(s.overdue_receivables) > 0,
+      total: s.receivables,
+      overdue: s.overdue_receivables,
+      overdueCount: s.overdue_sales_count,
+      share: share(s.overdue_receivables, s.receivables),
+      unallocated: s.unallocated_received,
+      links: links('sales', 'in'),
     },
     {
       label: 'Payables',
-      value: money(s.payables),
       note: 'we owe',
-      to: { name: 'invoices', query: { type: 'purchase', status: 'open', sort: 'due_date' } },
+      total: s.payables,
+      overdue: s.overdue_payables,
+      overdueCount: s.overdue_purchases_count,
+      share: share(s.overdue_payables, s.payables),
+      unallocated: s.unallocated_paid,
+      links: links('purchase', 'out'),
     },
-    {
-      label: 'Overdue payables',
-      value: money(s.overdue_payables),
-      note: `${s.overdue_purchases_count} invoices past due`,
-      to: { name: 'invoices', query: { type: 'purchase', overdue: 'true', sort: 'due_date' } },
-      alert: Number(s.overdue_payables) > 0,
-    },
-    {
-      label: 'Unallocated received',
-      value: money(s.unallocated_received),
-      note: 'not applied to any invoice',
-      to: { name: 'payments', query: { direction: 'in', unallocated: 'true' } },
-    },
-    {
-      label: 'Unallocated paid',
-      value: money(s.unallocated_paid),
-      note: 'not applied to any invoice',
-      to: { name: 'payments', query: { direction: 'out', unallocated: 'true' } },
-    },
-    {
-      label: 'Open flags',
-      value: String(s.open_flags),
-      note: 'from the latest detection run',
-      to: { name: 'detection' },
-      alert: s.open_flags > 0,
-    },
-  ])
+  ]
 })
+/** Lists belong to one company, so the added-up figures do not link anywhere. */
+const linkTag = computed(() => (consolidated.value ? 'span' : RouterLink))
 
 const monthLabels = computed(() => months.value.map((m) => month(m.month)))
 const tradeSeries = computed(() => [
@@ -255,6 +254,18 @@ const bucketNames: Record<string, string> = {
   '90+': 'Over 90 days overdue',
 }
 
+/** Bar length in the ageing table: every bar is measured against the largest amount shown. */
+const largestAge = computed(() =>
+  Math.max(
+    1,
+    ...[...(ageing.value?.receivables ?? []), ...(ageing.value?.payables ?? [])].map((row) =>
+      Number(row.amount),
+    ),
+  ),
+)
+const ageWidth = (amount: string | undefined) =>
+  `${(Number(amount ?? 0) / largestAge.value) * 100}%`
+
 const presets: { value: Preset; label: string }[] = [
   { value: 'last-12', label: 'Last 12 months' },
   { value: 'this-fy', label: 'This financial year' },
@@ -262,26 +273,21 @@ const presets: { value: Preset; label: string }[] = [
   { value: 'all', label: 'All time' },
   { value: 'custom', label: 'Custom' },
 ]
-
-const control =
-  'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none'
 </script>
 
 <template>
   <section class="space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">
-        Dashboard
-        <span class="font-normal text-slate-500">
-          — {{ consolidated ? `all my companies (${auth.companies.length})` : auth.company?.name }}
-        </span>
-      </h2>
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 class="page-title">Dashboard</h1>
+        <p v-if="summary" class="page-note">
+          {{ consolidated ? `All my companies (${auth.companies.length})` : auth.company?.name }},
+          {{ summary.date_from ? day(summary.date_from) : 'start' }} –
+          {{ summary.date_to ? day(summary.date_to) : 'today' }}
+        </p>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div
-          v-if="auth.companies.length > 1"
-          class="flex rounded border border-slate-300 bg-white text-sm"
-          role="tablist"
-        >
+        <div v-if="auth.companies.length > 1" class="segmented" role="tablist" aria-label="Companies">
           <button
             v-for="option in [
               { value: 'company', label: 'This company' },
@@ -290,113 +296,157 @@ const control =
             :key="option.value"
             role="tab"
             :aria-selected="scope === option.value"
-            class="px-3 py-1.5 first:rounded-l last:rounded-r"
-            :class="scope === option.value ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'"
             @click="scope = option.value"
           >
             {{ option.label }}
           </button>
         </div>
-        <select v-model="preset" aria-label="Period" :class="control">
+        <select v-model="preset" aria-label="Period" class="input input-auto">
           <option v-for="p in presets" :key="p.value" :value="p.value">{{ p.label }}</option>
         </select>
         <template v-if="preset === 'custom'">
-          <input v-model="custom.date_from" type="date" aria-label="From" :class="control" />
-          <span class="text-sm text-slate-500">to</span>
-          <input v-model="custom.date_to" type="date" aria-label="To" :class="control" />
+          <input v-model="custom.date_from" type="date" aria-label="From" class="input input-auto" />
+          <span class="text-muted">to</span>
+          <input v-model="custom.date_to" type="date" aria-label="To" class="input input-auto" />
         </template>
-        <span v-if="loading" class="text-sm text-slate-500">Loading…</span>
       </div>
     </div>
 
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+    <ErrorNote v-if="error" :text="error" />
+    <PageSkeleton v-if="!summary && loading" />
 
-    <template v-if="summary">
-      <div>
-        <h3 class="text-sm font-medium text-slate-600">
-          In this period
-          <span class="font-normal">
-            ({{ summary.date_from ? day(summary.date_from) : 'start' }} –
-            {{ summary.date_to ? day(summary.date_to) : 'today' }})
-          </span>
-        </h3>
-        <div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <component
-            :is="tile.to ? RouterLink : 'div'"
-            v-for="tile in flowTiles"
-            :key="tile.label"
-            :to="tile.to"
-            class="rounded-lg border border-slate-200 bg-white p-4"
-            :class="tile.to ? 'hover:border-slate-400' : ''"
+    <div v-if="summary" class="space-y-6 transition-opacity" :class="loading ? 'opacity-60' : ''">
+      <!-- the period -->
+      <div class="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <component
+          :is="consolidated ? 'div' : RouterLink"
+          v-for="tile in flowTiles"
+          :key="tile.label"
+          :to="consolidated ? undefined : tile.to"
+          class="card p-4 sm:p-5"
+          :class="consolidated ? '' : 'card-link'"
+        >
+          <div class="flex items-center justify-between">
+            <span class="font-medium text-ink2">{{ tile.label }}</span>
+            <span class="hidden size-8 items-center justify-center rounded-lg bg-brand-soft text-link sm:flex">
+              <AppIcon :name="tile.icon" />
+            </span>
+          </div>
+          <div
+            class="mt-2 font-display text-lg font-semibold tracking-tight sm:text-2xl"
+            :title="money(tile.value)"
           >
-            <div class="text-sm text-slate-600">{{ tile.label }}</div>
-            <div class="mt-1 text-xl font-semibold tabular-nums">{{ tile.value }}</div>
-            <div class="text-xs text-slate-500">{{ tile.note }}</div>
-          </component>
-        </div>
+            {{ moneyWhole(tile.value) }}
+          </div>
+          <div class="text-muted">{{ tile.note }}</div>
+        </component>
       </div>
 
-      <div>
-        <h3 class="text-sm font-medium text-slate-600">
-          Balances today <span class="font-normal">({{ day(summary.as_of) }}, any period)</span>
-        </h3>
-        <div class="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <!-- balances today -->
+      <div class="grid gap-4 lg:grid-cols-3">
+        <div v-for="balance in balances" :key="balance.label" class="card flex flex-col p-5">
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 class="card-title">{{ balance.label }}</h2>
+            <span class="text-xs text-muted">{{ balance.note }}, {{ day(summary.as_of) }}</span>
+          </div>
           <component
-            :is="tile.to ? RouterLink : 'div'"
-            v-for="tile in balanceTiles"
-            :key="tile.label"
-            :to="tile.to"
-            class="rounded-lg border border-slate-200 bg-white p-4"
-            :class="tile.to ? 'hover:border-slate-400' : ''"
+            :is="linkTag"
+            :to="consolidated ? undefined : balance.links.total"
+            class="mt-2 self-start font-display text-3xl font-semibold tracking-tight"
+            :class="consolidated ? '' : 'hover:text-link'"
+            :title="money(balance.total)"
           >
-            <div class="text-sm text-slate-600">{{ tile.label }}</div>
-            <div
-              class="mt-1 text-xl font-semibold tabular-nums"
-              :class="tile.alert ? 'text-red-700' : ''"
-            >
-              {{ tile.value }}
+            {{ moneyWhole(balance.total) }}
+          </component>
+          <div
+            class="mt-4 h-2 overflow-hidden rounded-full bg-neutral-soft"
+            role="img"
+            :aria-label="`${Math.round(balance.share)}% of ${balance.label.toLowerCase()} is overdue`"
+          >
+            <div class="h-full rounded-full bg-danger" :style="{ width: `${balance.share}%` }" />
+          </div>
+          <dl class="mt-3 space-y-1">
+            <div class="flex flex-wrap justify-between gap-x-3">
+              <dt class="text-muted">
+                Overdue, {{ balance.overdueCount.toLocaleString('en-IN') }} invoices
+              </dt>
+              <dd class="tabular-nums">
+                <component
+                  :is="linkTag"
+                  :to="consolidated ? undefined : balance.links.overdue"
+                  class="font-medium"
+                  :class="[
+                    Number(balance.overdue) > 0 ? 'text-danger-text' : '',
+                    consolidated ? '' : 'underline-offset-4 hover:underline',
+                  ]"
+                >
+                  {{ money(balance.overdue) }}
+                </component>
+              </dd>
             </div>
-            <div class="text-xs text-slate-500">{{ tile.note }}</div>
-          </component>
+            <div class="flex flex-wrap justify-between gap-x-3">
+              <dt class="text-muted">Payments not applied to an invoice</dt>
+              <dd class="tabular-nums">
+                <component
+                  :is="linkTag"
+                  :to="consolidated ? undefined : balance.links.unallocated"
+                  :class="consolidated ? '' : 'underline-offset-4 hover:underline'"
+                >
+                  {{ money(balance.unallocated) }}
+                </component>
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="card flex flex-col p-5">
+          <h2 class="card-title">Records to review</h2>
+          <p class="mt-2 font-display text-3xl font-semibold tracking-tight">
+            {{ summary.open_flags.toLocaleString('en-IN') }}
+          </p>
+          <p class="mt-1 text-muted">
+            Flagged by detection and not closed yet. A flag means worth a look, not wrong.
+          </p>
+          <div v-if="!consolidated" class="mt-auto pt-4">
+            <RouterLink
+              to="/investigation"
+              class="btn"
+              :class="summary.open_flags > 0 ? 'btn-primary' : 'btn-secondary'"
+            >
+              <AppIcon name="shield" :size="16" /> Open the queue
+            </RouterLink>
+          </div>
         </div>
       </div>
 
-      <div v-if="consolidated" class="rounded-lg border border-slate-200 bg-white p-4">
-        <h3 class="font-medium">
-          By company
-          <span class="text-sm font-normal text-slate-500">
-            each company's own figures; the totals above add these up
-          </span>
-        </h3>
-        <div class="overflow-x-auto">
-          <table class="mt-3 w-full text-left text-sm tabular-nums">
-            <thead class="text-slate-600">
+      <div v-if="consolidated" class="card">
+        <div class="p-5 pb-3">
+          <h2 class="card-title">By company</h2>
+          <p class="text-muted">Each company's own figures; the totals above add these up.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="table table-hover">
+            <thead>
               <tr>
-                <th class="py-1 font-medium">Company</th>
-                <th class="py-1 text-right font-medium">Sales</th>
-                <th class="py-1 text-right font-medium">Purchases</th>
-                <th class="py-1 text-right font-medium">Receivables</th>
-                <th class="py-1 text-right font-medium">Payables</th>
-                <th class="py-1 text-right font-medium">Open flags</th>
-                <th class="py-1"><span class="sr-only">Open</span></th>
+                <th>Company</th>
+                <th class="num">Sales</th>
+                <th class="num">Purchases</th>
+                <th class="num">Receivables</th>
+                <th class="num">Payables</th>
+                <th class="num">To review</th>
+                <th><span class="sr-only">Open</span></th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="row in perCompany"
-                :key="row.company.id"
-                class="border-t border-slate-100"
-              >
-                <td class="py-1.5">{{ row.company.name }}</td>
-                <td class="py-1.5 text-right">{{ money(row.summary.sales_total) }}</td>
-                <td class="py-1.5 text-right">{{ money(row.summary.purchases_total) }}</td>
-                <td class="py-1.5 text-right">{{ money(row.summary.receivables) }}</td>
-                <td class="py-1.5 text-right">{{ money(row.summary.payables) }}</td>
-                <td class="py-1.5 text-right">{{ row.summary.open_flags }}</td>
-                <td class="py-1.5 text-right">
-                  <button type="button" class="underline" @click="openCompany(row.company.id)">
-                    Open
-                  </button>
+              <tr v-for="row in perCompany" :key="row.company.id">
+                <td class="font-medium">{{ row.company.name }}</td>
+                <td class="num">{{ money(row.summary.sales_total) }}</td>
+                <td class="num">{{ money(row.summary.purchases_total) }}</td>
+                <td class="num">{{ money(row.summary.receivables) }}</td>
+                <td class="num">{{ money(row.summary.payables) }}</td>
+                <td class="num">{{ row.summary.open_flags }}</td>
+                <td class="num">
+                  <button type="button" class="link" @click="openCompany(row.company.id)">Open</button>
                 </td>
               </tr>
             </tbody>
@@ -404,54 +454,62 @@ const control =
         </div>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-2">
-        <TrendChart
-          title="Sales and purchases by month"
-          kind="bar"
-          :labels="monthLabels"
-          :series="tradeSeries"
-        />
-        <TrendChart
-          title="Money received and paid by month"
-          kind="line"
-          :labels="monthLabels"
-          :series="cashSeries"
-        />
+      <div>
+        <div class="grid gap-4 lg:grid-cols-2">
+          <TrendChart
+            title="Sales and purchases by month"
+            kind="bar"
+            :labels="monthLabels"
+            :series="tradeSeries"
+          />
+          <TrendChart
+            title="Money received and paid by month"
+            kind="line"
+            :labels="monthLabels"
+            :series="cashSeries"
+          />
+        </div>
+        <p class="mt-2 text-xs text-muted">
+          Money received and paid is cash movement, not profit: it is not a profit and loss statement.
+        </p>
       </div>
-      <p class="text-xs text-slate-500">
-        Money received and paid is cash movement, not profit: it is not a profit and loss statement.
-      </p>
 
-      <div v-if="ageing" class="rounded-lg border border-slate-200 bg-white p-4">
-        <h3 class="font-medium">
-          Ageing <span class="text-sm font-normal text-slate-500">as of {{ day(ageing.as_of) }}</span>
-        </h3>
-        <table class="mt-3 w-full text-left text-sm tabular-nums">
-          <thead class="text-slate-600">
-            <tr>
-              <th class="py-1 font-medium">Age</th>
-              <th class="py-1 text-right font-medium">Receivables</th>
-              <th class="py-1 text-right font-medium">Invoices</th>
-              <th class="py-1 text-right font-medium">Payables</th>
-              <th class="py-1 text-right font-medium">Invoices</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="(row, index) in ageing.receivables"
-              :key="row.bucket"
-              class="border-t border-slate-100"
-            >
-              <td class="py-1.5">{{ bucketNames[row.bucket] }}</td>
-              <td class="py-1.5 text-right">{{ money(row.amount) }}</td>
-              <td class="py-1.5 text-right text-slate-500">{{ row.count }}</td>
-              <td class="py-1.5 text-right">{{ money(ageing.payables[index]?.amount ?? 0) }}</td>
-              <td class="py-1.5 text-right text-slate-500">
-                {{ ageing.payables[index]?.count ?? 0 }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div v-if="ageing" class="card">
+        <div class="p-5 pb-3">
+          <h2 class="card-title">Ageing of unpaid invoices</h2>
+          <p class="text-muted">As of {{ day(ageing.as_of) }}, whatever the period above.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Age</th>
+                <th class="num">Receivables</th>
+                <th class="num">Invoices</th>
+                <th class="num">Payables</th>
+                <th class="num">Invoices</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(row, index) in ageing.receivables" :key="row.bucket">
+                <td class="whitespace-nowrap">{{ bucketNames[row.bucket] }}</td>
+                <td class="num w-1/3">
+                  {{ money(row.amount) }}
+                  <div class="mt-1.5 ml-auto h-1.5 rounded-full bg-customer" :style="{ width: ageWidth(row.amount) }" />
+                </td>
+                <td class="num text-muted">{{ row.count }}</td>
+                <td class="num w-1/3">
+                  {{ money(ageing.payables[index]?.amount ?? 0) }}
+                  <div
+                    class="mt-1.5 ml-auto h-1.5 rounded-full bg-supplier"
+                    :style="{ width: ageWidth(ageing.payables[index]?.amount) }"
+                  />
+                </td>
+                <td class="num text-muted">{{ ageing.payables[index]?.count ?? 0 }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div v-if="!consolidated" class="grid gap-4 lg:grid-cols-2">
@@ -461,35 +519,36 @@ const control =
             { title: 'Top suppliers', rows: topSuppliers, verb: 'Bought' },
           ]"
           :key="block.title"
-          class="rounded-lg border border-slate-200 bg-white p-4"
+          class="card min-w-0"
         >
-          <h3 class="font-medium">
-            {{ block.title }}
-            <span class="text-sm font-normal text-slate-500">in this period</span>
-          </h3>
-          <p v-if="block.rows.length === 0" class="mt-2 text-sm text-slate-500">None.</p>
-          <table v-else class="mt-3 w-full text-left text-sm tabular-nums">
-            <thead class="text-slate-600">
-              <tr>
-                <th class="py-1 font-medium">Party</th>
-                <th class="py-1 text-right font-medium">{{ block.verb }}</th>
-                <th class="py-1 text-right font-medium">Unpaid on these</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in block.rows" :key="row.party.id" class="border-t border-slate-100">
-                <td class="py-1.5">
-                  <RouterLink :to="`/parties/${row.party.id}`" class="hover:underline">
-                    {{ row.party.name }}
-                  </RouterLink>
-                </td>
-                <td class="py-1.5 text-right">{{ money(row.invoiced) }}</td>
-                <td class="py-1.5 text-right">{{ money(row.outstanding) }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <h2 class="card-title p-5 pb-3">{{ block.title }} in this period</h2>
+          <p v-if="block.rows.length === 0" class="px-5 pb-5 text-muted">
+            No invoices in this period.
+          </p>
+          <div v-else class="table-wrap">
+            <table class="table table-hover">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th class="num">{{ block.verb }}</th>
+                  <th class="num">Unpaid on these</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in block.rows" :key="row.party.id">
+                  <td>
+                    <RouterLink :to="`/parties/${row.party.id}`" class="link">
+                      {{ row.party.name }}
+                    </RouterLink>
+                  </td>
+                  <td class="num">{{ money(row.invoiced) }}</td>
+                  <td class="num">{{ money(row.outstanding) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </template>
+    </div>
   </section>
 </template>

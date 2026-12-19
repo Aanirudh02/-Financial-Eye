@@ -12,7 +12,14 @@ from app.schemas.party import PartyCreate, PartyOut, PartyType, PartyUpdate
 from app.services import alerts as alert_service
 from app.services.dashboard import party_summary
 from app.services.normalize import normalize_name
-from app.services.parties import DuplicateCodeError, create_party, get_party, update_party
+from app.services.parties import (
+    DuplicateCodeError,
+    PartyInUseError,
+    create_party,
+    delete_party,
+    get_party,
+    update_party,
+)
 
 router = APIRouter(prefix="/parties", tags=["parties"])
 
@@ -81,6 +88,16 @@ def update(party_id: int, body: PartyUpdate, db: DbSession, ctx: CompanyWriter) 
     party = update_party(get_or_404(db, ctx.company_id, party_id), changes)
     db.commit()
     return PartyOut.model_validate(party)
+
+
+@router.delete("/{party_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete(party_id: int, db: DbSession, ctx: CompanyWriter) -> None:
+    """Only a party without invoices and payments can be deleted."""
+    try:
+        delete_party(db, get_or_404(db, ctx.company_id, party_id), ctx.user)
+    except PartyInUseError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    db.commit()
 
 
 @router.get("/{party_id}/summary")

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { listParties, type Party, type PartyType } from '../api/parties'
+import ErrorNote from './ErrorNote.vue'
+import { getParty, listParties, type Party, type PartyType } from '../api/parties'
 
 const props = defineProps<{ type: PartyType; disabled?: boolean }>()
 const partyId = defineModel<number | null>({ required: true })
@@ -20,9 +21,9 @@ async function load() {
     options.value = page.items
     // keep the chosen party visible even when the search would hide it
     if (partyId.value && !page.items.some((p) => p.id === partyId.value)) {
-      const all = await listParties({ type: props.type, page_size: 100 })
-      const chosen = all.items.find((p) => p.id === partyId.value)
-      if (chosen) options.value = [chosen, ...page.items]
+      const chosen = await getParty(partyId.value)
+      if (chosen.party_type === props.type) options.value = [chosen, ...page.items]
+      else partyId.value = null // e.g. a link that names a supplier for money received
     }
   } catch {
     error.value = 'Could not load parties'
@@ -37,8 +38,6 @@ watch(search, () => {
 watch(() => props.type, load)
 onMounted(load)
 
-const input =
-  'mt-1 w-full rounded border border-slate-300 px-3 py-2 focus:border-slate-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500'
 </script>
 
 <template>
@@ -49,14 +48,20 @@ const input =
       :disabled="disabled"
       :placeholder="`Search ${type}s`"
       :aria-label="`Search ${type}s`"
-      :class="input"
+      class="input"
     />
-    <select v-model="partyId" required :disabled="disabled" :class="input">
+    <select
+      v-model="partyId"
+      :aria-label="type === 'customer' ? 'Customer' : 'Supplier'"
+      required
+      :disabled="disabled"
+      class="input"
+    >
       <option :value="null" disabled>Choose a {{ type }}</option>
       <option v-for="party in options" :key="party.id" :value="party.id">
         {{ party.code }} — {{ party.name }}
       </option>
     </select>
-    <p v-if="error" role="alert" class="text-sm text-red-700 sm:col-span-2">{{ error }}</p>
+    <ErrorNote v-if="error" :text="error" class="sm:col-span-2" />
   </div>
 </template>
