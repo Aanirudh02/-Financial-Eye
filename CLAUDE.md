@@ -59,21 +59,21 @@
 - Plan: [docs/ENHANCEMENT_PLAN.md](docs/ENHANCEMENT_PLAN.md) (current, Phases 4–11), [docs/PHASE_ROADMAP.md](docs/PHASE_ROADMAP.md), [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (MVP)
 - How to run: [README.md](README.md)
 
-## Checkpoint (19 December 2026, Phase 9 built, awaiting the user's review)
+## Checkpoint (19 December 2026, Phase 9 merged and pushed)
 
-- Phase 8 is merged into local `main` (merge commit `0a37cce`). Local `main` is ahead of GitHub (nothing pushed since Phase 6). `feature/phase-9` (from `main`) holds the Phase 9 commit; do not merge or push until the user has reviewed.
-- The old local branches were deleted on the user's request. Still on GitHub: `feature/phase-1`, `-3`, `-4`, `-5`, `planning/financial-eye`, `setup/phase-0`; deleting them there needs the user's approval.
+- Phases 7, 8 and 9 are merged into `main` (Phase 9 merge commit `09f8f20`) and pushed to GitHub on the user's request.
+- The old branches (Phases 0–8 and planning) were deleted on the user's request, locally and on GitHub; all were merged. `feature/phase-9` exists only locally and can be deleted.
 - Done: 36-month generator, leaks fixed and a leak test, statistical detector, measured scoring, learning from closed cases, versions (`0007`), four endpoints with isolation tests, Models tab, docs (see the decision "Phase 9 as built").
 - State: 396 backend tests pass, ruff clean, frontend builds. The Models tab and a case scored by a learned model were checked in a browser in light, dark and phone size: no console errors, no sideways overflow.
 - The development database is migrated to `0007`. No detection run has been made on DEMO with the new code: its alerts keep the old scores until someone presses Run detection. DEMO has few closed cases, so "Learn from reviews" will say what is missing.
 - Final figures (seed 1234, months 31–36, large company): PR-AUC 0.747 before, 0.908 with the signal weights, 0.951 with the learned model; precision at 50 74%, 94%, 100%.
 - For the review: http://localhost:5181 with a Phase 9 API on port 8002 (development database), both started by the Phase 9 session and gone when it ends. The API on 8001 (started by an earlier session) still runs the Phase 8 code and must be restarted before 5180 shows the Models tab.
-- Next step: the user reviews. Then, with approval, merge `feature/phase-9` into `main` and push. After that Phase 10 (forecasting), Sonnet 5.5 high.
+- Next step: Phase 10 (forecasting) on a new branch `feature/phase-10` from `main`, Sonnet 5.5 high.
 - Known loose end: `e:\tmp_compare.txt` (a scratch output file at the drive root) could not be deleted by the assistant; the user may delete it.
 - Edit scripts: write files with the Edit tool or Python with explicit `utf-8`; Python heredocs fail with Windows paths (`\U`) and turn `\n` inside strings into real newlines, so use the Edit tool for such text. An empty environment variable is dropped on Windows, so blanking `LLM_API_KEY` for a test server must be done in the process environment from Python, otherwise `.env` is read and the real key is used.
 - A second Vite dev server on this project is refused while one runs. For a browser check, build to a scratch folder with `VITE_API_BASE_URL` set and serve it with `vite preview --outDir`.
 
-## Where we left off (19 December 2026, Phase 8 merged locally, Phase 9 awaiting review)
+## Where we left off (19 December 2026, Phase 9 merged)
 
 - Phases 1 and 2 are merged into `main` and pushed to GitHub.
 - Phase 3 (detection) is merged into `main` and pushed: nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
@@ -83,7 +83,7 @@
 - Phase 4 (multi-company foundation) is merged into `main` and pushed (12 December 2026). The development database is migrated to `0003`: all existing data is in company DEMO with totals unchanged, and `admin@example.com` is superuser and DEMO admin. Evaluation on three generated companies: NORTH 165/166, RIVER 60/60, LAMP 6/7 planted records caught.
 - Phase 5 (investigation centre) is merged into `main` and pushed (12 December 2026).
 - Phase 6 (AI) is merged into `main` and pushed (19 December 2026).
-- Phases 7 (UI design) and 8 (profiles, new patterns) are merged into local `main` (19 December 2026, not yet pushed). Phase 9 is built on `feature/phase-9` and awaits review (see the Checkpoint).
+- Phases 7 (UI design), 8 (profiles, new patterns) and 9 (advanced ML) are merged into `main` and pushed (19 December 2026; see the Checkpoint).
 - Gemini key: in `.env` as `LLM_API_KEY` (never committed). Phase 6 uses `gemini-flash-lite-latest` (1–2 s a call on 12 December 2026); `gemini-flash-latest` took about 55 s for a trivial prompt. The 2.5 models are closed to new users.
 - Parked (11 December 2026): a draft alert service and AI layer written for the old plan is on branch `wip/alerts-ai-draft` (one commit, untested, not for merging). Its Gemini client, citation idea and template explanations were reused (rewritten) in Phase 6. The branch was deleted on 19 December 2026 (its commit was `6de3c38`).
 - UI plan: Phase 7 was the full design pass; Phases 8–10 build their screens with its tokens, classes and shared components.

@@ -15,7 +15,7 @@ The MVP (Phases 0–3) and Phases 4–6 (multi-company, investigation centre, AI
 | 6 | AI: explanations, assistant, reports | 12–16 | ✅ Done (merged 19 December 2026) |
 | 7 | UI design (Emerald Ledger, light and dark) | 10–14 | ✅ Done (merged 19 December 2026) |
 | 8 | Risk profiles and advanced transaction analysis | 12–16 | ✅ Done (merged 19 December 2026) |
-| 9 | Advanced ML (statistical detector, evaluated scoring, learning from reviews; LOF and XGBoost evaluated, not used) | 20–28 | Built, awaiting review |
+| 9 | Advanced ML (statistical detector, evaluated scoring, learning from reviews; LOF and XGBoost evaluated, not used) | 20–28 | ✅ Done (merged 19 December 2026) |
 | 10 | Financial intelligence and forecasting | 10–14 | Planned |
 | 11 | Reports, hardening, deployment | 8–12 | Planned |
 
