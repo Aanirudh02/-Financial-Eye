@@ -11,13 +11,14 @@ system.addEventListener('change', (event) => (systemDark.value = event.matches))
 function remembered(): ThemeChoice {
   try {
     const value = localStorage.getItem(KEY)
-    return value === 'light' || value === 'dark' ? value : 'system'
+    return value === 'dark' || value === 'system' ? value : 'light'
   } catch {
-    return 'system' // storage can be switched off in the browser
+    return 'light' // storage can be switched off in the browser
   }
 }
 
-/** "system" until the user picks a side; the pick is remembered on this device. */
+/** Light until the user picks another; the pick (including "same as the device") is remembered
+ * on this device. */
 export const themeChoice = ref<ThemeChoice>(remembered())
 export const isDark = computed(() =>
   themeChoice.value === 'system' ? systemDark.value : themeChoice.value === 'dark',
@@ -29,8 +30,7 @@ watchEffect(() => document.documentElement.classList.toggle('dark', isDark.value
 export function setTheme(choice: ThemeChoice) {
   themeChoice.value = choice
   try {
-    if (choice === 'system') localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, choice)
+    localStorage.setItem(KEY, choice)
   } catch {
     // the choice still holds until the page is closed
   }
