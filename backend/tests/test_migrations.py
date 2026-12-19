@@ -178,3 +178,28 @@ def test_a_fresh_database_gets_no_company(engine: Engine):
     migrate(engine, "upgrade", "head")
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM companies")) == 0
+
+
+def test_ai_outputs_are_append_only_and_the_old_column_comes_back(engine: Engine):
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        privileges = connection.execute(text(
+            "SELECT has_table_privilege('financial_eye_app', 'ai_outputs', 'INSERT'), "
+            "has_table_privilege('financial_eye_app', 'ai_outputs', 'UPDATE'), "
+            "has_table_privilege('financial_eye_app', 'ai_outputs', 'DELETE')"
+        )).one()  # fmt: skip
+        assert tuple(privileges) == (True, False, False)
+        secured = connection.scalar(text(
+            "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
+            "WHERE relname = 'ai_outputs'"
+        ))  # fmt: skip
+        assert secured
+    migrate(engine, "downgrade", "0004")
+    with engine.connect() as connection:
+        columns = connection.scalars(text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'alerts' "
+            "AND column_name LIKE 'explanation%'"
+        )).all()  # fmt: skip
+        assert columns == ["explanation"]
+        assert connection.scalar(text("SELECT to_regclass('ai_outputs')")) is None
+    migrate(engine, "upgrade", "head")

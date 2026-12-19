@@ -35,8 +35,8 @@ Audit findings that affect the plan:
 |---|---|---|---|
 | 0–3 | MVP | Import, money, dashboard, detection | ✅ Done |
 | **4** | Multi-company foundation | Companies, memberships, isolation everywhere | 3 |
-| **5** | Investigation centre | Queue, assignment, outcomes, notes, attachments, audit trail | 4 |
-| **6** | AI: explanations, assistant, reports | Grounded and validated AI text | 5 |
+| **5** | Investigation centre | Queue, assignment, outcomes, notes, attachments, audit trail | 4 · ✅ Done |
+| **6** | AI: explanations, assistant, reports | Grounded and validated AI text | 5 · 🟡 Built, awaiting review |
 | **7** | UI design | Emerald Ledger light and dark mode, `‹ ›` pagination, edit dialogs | 6 |
 | **8** | Risk profiles and transaction analysis | Party profiles, six new detection patterns | 5, 7 |
 | **9** | Advanced ML | Evaluation harness, LOF, statistical detector, evaluated aggregation, feedback, XGBoost | 8 |
@@ -376,6 +376,14 @@ If a check fails, the model gets one retry with the failure reasons. If it fails
 - **Prompt-injection cases:** a party named "Ignore previous instructions and ...".
 - In CI the fake client runs the whole flow. A live run with the Gemini key is manual, on synthetic data only, and its scores are recorded in this file.
 
+**As built (Phase 6, 12 December 2026).** `app/ai/golden.py` holds the golden set: 40 synthetic explanation packs, four per signal type, eight of them with a prompt injection in a party name; `required_facts` derives the facts each explanation must contain (the record's code, the strongest signal's related records and its key figure), so the same scoring runs on a company's alerts. `scripts/evaluate_ai.py` runs the full flow (model, validator, one retry, template). CI (`tests/test_ai.py`) runs it with fake models: a faithful one (every first try passes), one that obeys every injection (all 80 attempts caught, only templates shown) and none (templates).
+
+| Run | Model | Answered | First try passed | Passed on retry | Fallback (failed checks) | Forbidden claims shown | Fact coverage (AI texts) |
+|---|---|---|---|---|---|---|---|
+| Templates only | — | — | — | — | — | 0 | 100% |
+| Live, golden set, `--pause 5` | gemini-flash-lite-latest | 32 of 40 | 30 (94%) | 2 | 0 | 0 | 96.9% |
+
+The 8 unanswered cases were service errors (3 rate-limit refusals left over from an earlier unpaced run, 5 "503 overloaded"), shown as templates; the client now retries a 503 once. What the validator caught: an invented count ("5" in a burst case) and a signal code put in `cites`; the prompt now says cites are record codes only (prompt version `2026-12-12.2`, not re-run live). Calls took about 1–2 s each. The model sometimes left out the anomaly percentile in ML_ANOMALY cases (the fact-coverage gap).
 ### 7.5 Privacy and limits
 
 - The key stays in `.env` on the server.

@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
+from app.schemas.ai import AiResult
+from app.schemas.dashboard import PartySummary
 from app.schemas.finance import PartyRef
 
 AlertLevel = Literal["high", "medium", "low"]
@@ -106,9 +108,20 @@ class AlertOut(AlertSummary):
     notes: list[NoteOut]  # oldest first
     attachments: list[AttachmentOut]
     history: list[HistoryEvent]  # oldest first
-    explanation: str | None  # cached AI explanation, if one was made
     # what the signed-in user's role allows
     can_edit: bool
+    # the cached AI explanation, if one was made and the signals have not changed since
+    explanation: AiResult | None = None
+
+
+class CaseReport(BaseModel):
+    """An investigation report. Facts and tables come from the database; only `narrative` was
+    written by AI (or is the standard text)."""
+
+    case: AlertOut
+    party: PartySummary | None
+    narrative: AiResult
+    generated_on: date
 
 
 NoteText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]

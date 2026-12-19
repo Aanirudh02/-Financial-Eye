@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1 import (
     alerts,
+    assistant,
     auth,
     bank_transactions,
     companies,
@@ -68,3 +69,4 @@ app.include_router(bank_transactions.router, prefix="/api/v1")
 app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(detection.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
+app.include_router(assistant.router, prefix="/api/v1")

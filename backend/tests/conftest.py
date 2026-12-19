@@ -2,6 +2,8 @@ import os
 
 # Before any app import: settings are read once and cached.
 os.environ["JWT_SECRET"] = "test-secret-not-used-anywhere-else-0123456789"
+# tests never call a real AI model, even when .env holds a key (environment variables win)
+os.environ["LLM_API_KEY"] = ""
 
 from tests.database_setup import use_test_database  # noqa: E402
 
@@ -14,6 +16,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app.ai.service import ai_limiter  # noqa: E402
 from app.core.ratelimit import login_limiter  # noqa: E402
 from app.core.security import create_access_token  # noqa: E402
 from app.db.session import engine, get_db, scope_session  # noqa: E402
@@ -27,6 +30,7 @@ from app.services.users import create_user  # noqa: E402
 def fresh_login_limiter() -> None:
     """Failed sign-ins are counted in memory; one test's failures must not lock out another."""
     login_limiter.reset()
+    ai_limiter.reset()
 
 
 @pytest.fixture

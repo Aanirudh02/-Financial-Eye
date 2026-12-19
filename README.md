@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 5 (investigation centre) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up) and detection (rules plus Isolation Forest, per company) and the investigation centre (queue, cases, notes, attachments, audit trail) work. AI comes in Phase 6 (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
+> **Status: Phase 6 (AI) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (rules plus Isolation Forest, per company), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work. Next: the UI design pass (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
 
 ## What the MVP does
 
@@ -27,7 +27,7 @@ A flag means "worth reviewing". The system does not decide that something is fra
 | Backend | Python 3.13, FastAPI, Pydantic, SQLAlchemy, Alembic |
 | Database | PostgreSQL |
 | ML | Pandas, NumPy, scikit-learn (Isolation Forest) |
-| AI | LLM API (Gemini free tier, Groq as fallback) |
+| AI | Gemini API over plain HTTPS (optional; standard texts without a key) |
 | Infrastructure | Docker (local database), GitHub Actions |
 | Hosting | Cloudflare Pages, Render, Neon |
 
@@ -70,6 +70,7 @@ The API will not start without `JWT_SECRET` (at least 32 characters). There is n
 
 **Company isolation:** every company-owned row carries `company_id`. The API checks the user's membership of the company named in the `X-Company-Id` header (an unknown company gives 404), filters every query by it, and PostgreSQL row-level security enforces the same rule underneath. That only works if the API connects as a role that does not own the tables: `DATABASE_URL` is that role (`financial_eye_app`), and `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `setup_app_role`. The API logs a warning at startup if `DATABASE_URL` can bypass row-level security.
 
+**AI (optional):** set `LLM_API_KEY` in `.env` (a Gemini key; `LLM_MODEL` defaults to `gemini-flash-lite-latest`, `LLM_TIMEOUT_SECONDS` to 90). The key stays on the server. Without it everything works except free-form questions: explanations and reports use standard texts built from the records. With it, the case page's **Explain** button, the **Investigation report** and the **Assistant** page use the model. The model sees only an evidence pack the server builds from the current company's records (no ids, no email addresses), and every text is checked before it is shown: cited records must be in the evidence, every amount, date and count must match it, and nothing may call a record fraud. A text that fails gets one retry, then the standard text. Each user may make 10 AI requests a minute and each company 300 a day (`AI_REQUESTS_PER_MINUTE`, `AI_DAILY_CAP_PER_COMPANY`). The free Gemini tier may use what it is sent, so send it synthetic data only. Score the explanations with `cd backend; .venv\Scripts\python -m scripts.evaluate_ai` (templates), `--live --pause 5` (the model, on a synthetic golden set of 40 alerts), or `--live --company DEMO` (generated data only).
 Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 
 ## Documentation

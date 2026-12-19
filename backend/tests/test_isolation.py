@@ -57,6 +57,8 @@ FOREIGN_ID = {
     ("POST", "/alerts/{alert_id}/notes"): ("alert", {"note": "taking over"}),
     # B's alert id stands in for the attachment id too: the alert is looked up first
     ("GET", "/alerts/{alert_id}/attachments/{attachment_id}"): ("alert", None),
+    ("POST", "/alerts/{alert_id}/explain"): ("alert", None),
+    ("POST", "/alerts/{alert_id}/report"): ("alert", None),
 }
 # lists and figures: checked in test_lists_and_figures_show_only_own_company
 LISTS = {
@@ -83,6 +85,8 @@ WRITES = {
     ("POST", "/detection/runs"),
     ("POST", "/alerts/{alert_id}/attachments"),
 }
+# the assistant: checked in test_the_assistant_sees_only_its_company
+ASSISTANT = {("GET", "/assistant/status"), ("POST", "/assistant/ask")}
 # same for every company
 SHARED = {("GET", "/imports/templates/{entity}"): "an empty template file"}
 CONSOLIDATED = {
@@ -133,7 +137,7 @@ def test_every_route_is_covered():
         else:
             other.add((method, path))
     assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
-    covered = set(FOREIGN_ID) | LISTS | WRITES | set(SHARED)
+    covered = set(FOREIGN_ID) | LISTS | WRITES | ASSISTANT | set(SHARED)
     assert company_routes == covered, (
         f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
     )
@@ -370,3 +374,40 @@ def test_consolidated_view_adds_up_only_the_users_companies(client, db: Session,
     assert [c["company"]["id"] for c in only_a["companies"]] == [
         int(two["headers_a"]["X-Company-Id"])
     ]
+
+
+def test_the_assistant_sees_only_its_company(client, two):
+    """The model asks for B's party and B's record from A: the tools find nothing. The company
+    comes from the request; no tool takes one."""
+    from app.ai.assistant import SPECS
+    from app.ai.client import FakeClient, ModelTurn, ToolCall, get_llm
+
+    headers_a, headers_b = two["headers_a"], two["headers_b"]
+    b_invoice = client.get(f"{API}/invoices/{two['b']['copy']}", headers=headers_b).json()
+    a_alerts = client.get(f"{API}/alerts", headers=headers_a).json()["items"]
+    calls = [
+        ToolCall("party_profile", {"code_or_name": "ONLYB"}),
+        ToolCall("record_detail", {"ref_code": b_invoice["ref_code"]}),
+        ToolCall("list_alerts", {}),
+        ToolCall("company_summary", {"company_id": two["company_b"].id}),
+    ]
+    answer = '{"summary": "Nothing found for that party.", "points": [], "caveats": []}'
+    fake = FakeClient([ModelTurn(tool_calls=calls), answer])
+    app.dependency_overrides[get_llm] = lambda: fake
+    assert all("company" not in str(spec.parameters) for spec in SPECS)
+
+    status = client.get(f"{API}/assistant/status", headers=headers_a).json()
+    assert status["available"] is True and status["used_today"] == 0
+    response = client.post(f"{API}/assistant/ask", json={"question": "How is ONLYB doing?"},
+                           headers=headers_a)  # fmt: skip
+    assert response.status_code == 200, response.text
+    results = {r.call.name: r.content for r in fake.calls[1]["turns"][-1].results}
+    assert "error" in results["party_profile"]
+    assert "error" in results["record_detail"]
+    assert [a["ref_code"] for a in results["list_alerts"]["alerts"]] == [
+        a_alerts[0]["record"]["ref_code"]
+    ]
+    assert float(results["company_summary"]["sales_total"]) == two["a"]["sales"]
+    # the answer is counted for A only
+    assert client.get(f"{API}/assistant/status", headers=headers_a).json()["used_today"] == 1
+    assert client.get(f"{API}/assistant/status", headers=headers_b).json()["used_today"] == 0

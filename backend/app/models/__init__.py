@@ -1,3 +1,4 @@
+from app.models.ai import AI_KINDS, AiOutput
 from app.models.alert import (
     ALERT_OUTCOMES,
     ALERT_STATUSES,
@@ -22,7 +23,9 @@ from app.models.party import Party
 from app.models.system import ImportBatch, User
 
 __all__ = [
+    "AI_KINDS",
     "ALERT_OUTCOMES",
+    "AiOutput",
     "ALERT_STATUSES",
     "ATTACHMENT_KINDS",
     "Alert",

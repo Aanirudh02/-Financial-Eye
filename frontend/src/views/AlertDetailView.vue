@@ -14,8 +14,10 @@ import {
   type AlertOutcome,
   type Assignee,
 } from '../api/alerts'
+import { explainAlert, type AiResult } from '../api/ai'
 import { ApiError } from '../api/client'
 import { SIGNAL_NAMES } from '../api/detection'
+import AiText from '../components/AiText.vue'
 import AlertBadges from '../components/AlertBadges.vue'
 import { day, money } from '../format'
 import { useAuthStore } from '../stores/auth'
@@ -133,6 +135,29 @@ async function upload(event: Event) {
 }
 
 const download = (attachmentId: number) => act(() => downloadAttachment(id.value, attachmentId))
+
+// the explanation: the cached one comes with the case; a new one is asked for on request
+const explanation = ref<AiResult | null>(null)
+const explaining = ref(false)
+const explainError = ref<string | null>(null)
+// After a reload: the server's cached text wins; another case or a new status (the server then
+// clears its cache) clears what is shown; otherwise a standard text already shown stays.
+watch(alert, (value, old) => {
+  if (value?.explanation) explanation.value = value.explanation
+  else if (!value || value.id !== old?.id || value.status !== old?.status) explanation.value = null
+})
+
+async function explain(refresh: boolean) {
+  explaining.value = true
+  explainError.value = null
+  try {
+    explanation.value = await explainAlert(id.value, refresh)
+  } catch (e) {
+    explainError.value = e instanceof ApiError ? e.message : 'Could not get an explanation'
+  } finally {
+    explaining.value = false
+  }
+}
 
 function back() {
   // Back keeps the queue's filters when we came from it
@@ -380,6 +405,33 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
             Mark as false alarm
           </button>
         </form>
+      </div>
+
+      <!-- explanation -->
+      <div class="rounded-lg border border-slate-200 bg-white p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-medium">Explanation</h3>
+          <div class="flex flex-wrap items-center gap-3 text-sm">
+            <button
+              :disabled="explaining"
+              class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+              @click="explain(explanation !== null)"
+            >
+              {{ explaining ? 'Writing…' : explanation ? 'Write again' : 'Explain' }}
+            </button>
+            <RouterLink :to="`/investigation/${alert.id}/report`" class="underline">
+              Investigation report
+            </RouterLink>
+          </div>
+        </div>
+        <p v-if="explainError" role="alert" class="mt-2 text-sm text-red-700">{{ explainError }}</p>
+        <p v-if="explaining" class="mt-3 text-sm text-slate-500">
+          Asking the AI; this can take up to a minute.
+        </p>
+        <AiText v-else-if="explanation" :result="explanation" class="mt-3" />
+        <p v-else class="mt-2 text-sm text-slate-500">
+          Why the record was flagged and what to check, in plain words.
+        </p>
       </div>
 
       <!-- why it was flagged -->
