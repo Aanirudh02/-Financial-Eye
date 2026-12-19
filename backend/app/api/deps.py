@@ -114,6 +114,16 @@ def require_company_writer(context: CompanyScope) -> CompanyContext:
 CompanyWriter = Annotated[CompanyContext, Depends(require_company_writer)]
 
 
+def require_company_admin(context: CompanyScope) -> CompanyContext:
+    """Settings that change what detection flags belong to the company's admins."""
+    if context.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admins only")
+    return context
+
+
+CompanyAdmin = Annotated[CompanyContext, Depends(require_company_admin)]
+
+
 def member_companies(user: User, db: Session) -> list[tuple[Company, str]]:
     """The active companies the user belongs to, with the role in each, by name."""
     return [

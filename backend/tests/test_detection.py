@@ -290,10 +290,12 @@ def test_dashboard_counts_open_flags(client, writer, db: Session, background_use
 
 
 @pytest.mark.parametrize("seed", [42, 7])
-def test_planted_problems_are_found(client, writer, db: Session, company: Company, tmp_path, seed):
+def test_planted_problems_are_found(
+    client, writer, headers_for, db: Session, company: Company, tmp_path, seed
+):
     """Success criterion 3: every planted duplicate is flagged. The other numbers guard against
     regressions; they test the pipeline on planted patterns, not real-world accuracy."""
-    answers = import_generated(client, writer, seed, tmp_path)
+    answers = import_generated(client, writer, seed, tmp_path, admin=headers_for("admin"))
     run = DetectionRun(company_id=company.id, status="running", params={})
     db.add(run)
     db.flush()
@@ -304,6 +306,13 @@ def test_planted_problems_are_found(client, writer, db: Session, company: Compan
     for kind in ("dup_invoice_exact", "dup_invoice_near", "dup_payment_ref", "dup_payment_near"):
         caught, total = report.recall_by_type[kind]
         assert caught == total, f"{kind}: {caught} of {total}"
+    # Phase 8: every pattern is found by its own rule (behaviour shifts are counted by party)
+    for kind, (caught, total) in report.own_rule_recall.items():
+        assert caught == total, f"{kind}: {caught} of {total}"
+    assert set(report.own_rule_recall) == {
+        "near_approval_limit", "supplier_price_high", "related_party",
+        "behaviour_shift", "payment_burst", "purchase_unusual",
+    }  # fmt: skip
     caught = sum(c for c, _ in report.recall_by_type.values())
     total = sum(t for _, t in report.recall_by_type.values())
     assert caught / total >= 0.95
@@ -314,6 +323,23 @@ def test_planted_problems_are_found(client, writer, db: Session, company: Compan
     for alert in db.scalars(select(Alert)):
         assert alert.risk_level in ("high", "medium", "low")
         assert db.scalar(select(AlertSignal).where(AlertSignal.alert_id == alert.id))
+
+
+def test_a_medium_company_finds_its_planted_patterns(
+    client, writer, headers_for, db: Session, company: Company, tmp_path
+):
+    """Twelve months of books are enough for every pattern, including a shift in invoice size."""
+    answers = import_generated(
+        client, writer, 42, tmp_path, size="medium", admin=headers_for("admin")
+    )
+    run = DetectionRun(company_id=company.id, status="running", params={})
+    db.add(run)
+    db.flush()
+    detect(db, company.id, run.id, DetectionParams())
+    report = evaluate(db, company.id, answers)
+    assert report.own_rule_recall
+    for kind, (caught, total) in report.own_rule_recall.items():
+        assert caught == total, f"{kind}: {caught} of {total}"
 
 
 def test_a_tiny_company_uses_rules_only_and_still_finds_duplicates(

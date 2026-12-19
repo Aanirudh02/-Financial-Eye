@@ -380,8 +380,25 @@ def test_the_generated_data_set_imports_without_errors(
     assert db.scalar(select(func.count(Invoice.id))) == len(data.invoices)
     assert db.scalar(select(func.sum(Invoice.total))) == sum(i.total for i in data.invoices)
     assert db.scalar(select(func.count(Payment.id))) == len(data.payments)
-    # a payment with nothing left to settle is kept unallocated; every such payment is an injected
-    # duplicate (a duplicate can still settle an unpaid duplicate invoice, so not all are)
+    # a payment with nothing left to settle is kept unallocated; every such payment is a planted
+    # one: an injected duplicate (which can still settle an unpaid duplicate invoice, so not all
+    # are), or a burst or near-limit payment, which name no invoice
+    planted = {
+        (label.record.external_reference, label.record.payment_date)
+        for label in data.labels
+        if hasattr(label.record, "payment_date")
+    }
+    # a duplicate that overpays an invoice leaves its last real instalment nothing to settle
+    overpaid = {
+        (label.record.party.code, label.record.invoice_number)
+        for label in data.labels
+        if label.anomaly_type.startswith("dup_payment")
+    }
+    planted |= {
+        (p.external_reference, p.payment_date)
+        for p in data.payments
+        if (p.party.code, p.invoice_number) in overpaid
+    }
     duplicates = {
         (label.record.external_reference, label.record.payment_date)
         for label in data.labels
@@ -391,5 +408,5 @@ def test_the_generated_data_set_imports_without_errors(
         (p.external_reference, p.payment_date)
         for p in db.scalars(select(Payment).where(~Payment.allocations.any()))
     }
-    assert unallocated <= duplicates
+    assert unallocated <= planted
     assert len(unallocated) >= len(duplicates) - 3

@@ -18,11 +18,25 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Alert, AlertSignal, Company, Invoice, Party, Payment
+from app.models import Alert, AlertSignal, Company, Invoice, Party, Payment, PaymentAllocation
 from app.services.normalize import normalize_invoice_number, normalize_reference
 
 DEFAULT_KEY = Path(__file__).resolve().parents[2] / "data" / "generated" / "evaluation"
 TOP_N = 50
+# the rule each Phase 8 pattern is meant to be caught by; a planted record can also be flagged for
+# another reason (a tripled invoice is also an outlier), which is reported separately
+OWN_RULE = {
+    "near_approval_limit": "NEAR_APPROVAL_LIMIT",
+    "supplier_price_high": "SUPPLIER_PRICE_HIGH",
+    "related_party": "RELATED_PARTY",
+    "behaviour_shift": "BEHAVIOUR_SHIFT",
+    "payment_burst": "PAYMENT_BURST",
+    "purchase_unusual": "PURCHASE_UNUSUAL",
+}
+# A change of behaviour is noticed some records after it starts (the rule needs a few to compare),
+# so it is scored by party: found when any record of the party from the first planted one on
+# carries the signal. Every such record then counts as correct.
+PARTY_LEVEL = {"behaviour_shift"}
 
 
 @dataclass
@@ -35,6 +49,10 @@ class Report:
     high_alerts: int
     high_precision: float
     false_positives_by_code: dict[str, int] = field(default_factory=dict)
+    # signals on records that exist because of a planted one: the payment that settles it
+    downstream_by_code: dict[str, int] = field(default_factory=dict)
+    # type -> (caught by its own rule, planted)
+    own_rule_recall: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     def lines(self) -> list[str]:
         out = [
@@ -43,10 +61,18 @@ class Report:
         ]
         out.append("recall by anomaly type (caught / planted):")
         for name, (caught, total) in sorted(self.recall_by_type.items()):
-            out.append(f"  {name:<20} {caught:>3} / {total:<3} {caught / total:6.0%}")
+            unit = " (parties)" if name in PARTY_LEVEL else ""
+            out.append(f"  {name:<20} {caught:>3} / {total:<3} {caught / total:6.0%}{unit}")
         caught = sum(c for c, _ in self.recall_by_type.values())
         total = sum(t for _, t in self.recall_by_type.values())
         out.append(f"  {'all':<20} {caught:>3} / {total:<3} {caught / max(total, 1):6.0%}")
+        if self.own_rule_recall:
+            out.append("caught by the pattern's own rule (caught / planted):")
+            for name, (caught, total) in sorted(self.own_rule_recall.items()):
+                unit = " (parties)" if name in PARTY_LEVEL else ""
+                out.append(
+                    f"  {name:<20} {caught:>3} / {total:<3} {caught / max(total, 1):6.0%}{unit}"
+                )
         out.append(f"active alerts      {self.alerts}")
         out.append(f"precision, top {TOP_N}  {self.precision_top_n:.0%}")
         out.append(
@@ -55,6 +81,10 @@ class Report:
         if self.false_positives_by_code:
             out.append("signals on records that were not planted:")
             for code, count in sorted(self.false_positives_by_code.items(), key=lambda kv: -kv[1]):
+                out.append(f"  {code:<20} {count}")
+        if self.downstream_by_code:
+            out.append("signals on payments that settle a planted invoice (a consequence):")
+            for code, count in sorted(self.downstream_by_code.items(), key=lambda kv: -kv[1]):
                 out.append(f"  {code:<20} {count}")
         return out
 
@@ -115,17 +145,42 @@ def evaluate(db: Session, company_id: int, answer_rows: list[dict]) -> Report:
     recall = {
         name: (sum(1 for record in records if record in alerted), len(records))
         for name, records in by_type.items()
+        if name not in PARTY_LEVEL
     }
+    shift_parties = _party_level(db, company_id, answer_rows, planted, by_type)
+    for name, (caught_parties, all_parties) in shift_parties.items():
+        recall[name] = (caught_parties, all_parties)
     top = alerts[:TOP_N]
     high = [a for a in alerts if a.risk_level == "high"]
 
-    false_positive_ids = [a.id for a in alerts if (a.entity_type, a.entity_id) not in planted]
+    downstream = _downstream(db, company_id, planted)
+    unplanted = [a for a in alerts if (a.entity_type, a.entity_id) not in planted]
     by_code: dict[str, int] = defaultdict(int)
-    if false_positive_ids:
-        for (code,) in db.execute(
-            select(AlertSignal.code).where(AlertSignal.alert_id.in_(false_positive_ids))
+    downstream_by_code: dict[str, int] = defaultdict(int)
+    if unplanted:
+        for entity_type, entity_id, code in db.execute(
+            select(Alert.entity_type, Alert.entity_id, AlertSignal.code)
+            .join(AlertSignal, AlertSignal.alert_id == Alert.id)
+            .where(Alert.id.in_([a.id for a in unplanted]))
         ):
-            by_code[code] += 1
+            (downstream_by_code if (entity_type, entity_id) in downstream else by_code)[code] += 1
+
+    codes_of: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for entity_type, entity_id, code in db.execute(
+        select(Alert.entity_type, Alert.entity_id, AlertSignal.code)
+        .join(AlertSignal, AlertSignal.alert_id == Alert.id)
+        .where(Alert.company_id == company_id, Alert.is_active)
+    ):
+        codes_of[(entity_type, entity_id)].add(code)
+    own_rule = {
+        name: (
+            sum(1 for record in by_type[name] if record and OWN_RULE[name] in codes_of[record]),
+            len(by_type[name]),
+        )
+        for name in OWN_RULE
+        if name in by_type and name not in PARTY_LEVEL
+    }
+    own_rule.update(shift_parties)
 
     def share(subset: list[Alert]) -> float:
         hits = sum(1 for a in subset if (a.entity_type, a.entity_id) in planted)
@@ -140,7 +195,60 @@ def evaluate(db: Session, company_id: int, answer_rows: list[dict]) -> Report:
         high_alerts=len(high),
         high_precision=share(high),
         false_positives_by_code=dict(by_code),
+        downstream_by_code=dict(downstream_by_code),
+        own_rule_recall=own_rule,
     )
+
+
+def _party_level(
+    db: Session,
+    company_id: int,
+    answer_rows: list[dict],
+    planted: dict[tuple[str, int], str],
+    by_type: dict[str, list],
+) -> dict[str, tuple[int, int]]:
+    """For the party-level types: (parties found, parties planted). Adds every record of a
+    planted party that carries the type's signal, from its first planted record on, to `planted`
+    so that it is not counted as a false alarm."""
+    result: dict[str, tuple[int, int]] = {}
+    for name in PARTY_LEVEL:
+        starts: dict[str, str] = {}
+        for row in answer_rows:
+            if row["anomaly_type"] == name:
+                code = row["party_code"]
+                starts[code] = min(row["record_date"], starts.get(code, "9"))
+        found: set[str] = set()
+        for entity_id, invoice_date, code in db.execute(
+            select(Invoice.id, Invoice.invoice_date, Party.code)
+            .join(Party, Party.id == Invoice.party_id)
+            .join(Alert, (Alert.entity_type == "invoice") & (Alert.entity_id == Invoice.id))
+            .join(AlertSignal, AlertSignal.alert_id == Alert.id)
+            .where(
+                Invoice.company_id == company_id,
+                Alert.is_active,
+                AlertSignal.code == OWN_RULE[name],
+            )
+        ):
+            if code in starts and str(invoice_date) >= starts[code]:
+                found.add(code)
+                planted.setdefault(("invoice", entity_id), name)
+        result[name] = (len(found), len(starts))
+    return result
+
+
+def _downstream(
+    db: Session, company_id: int, planted: dict[tuple[str, int], str]
+) -> set[tuple[str, int]]:
+    """Payments allocated to a planted invoice: they exist because of it."""
+    return {
+        ("payment", payment_id)
+        for payment_id, invoice_id in db.execute(
+            select(PaymentAllocation.payment_id, PaymentAllocation.invoice_id).where(
+                PaymentAllocation.company_id == company_id
+            )
+        )
+        if ("invoice", invoice_id) in planted
+    }
 
 
 def read_answer_key(path: Path) -> list[dict]:

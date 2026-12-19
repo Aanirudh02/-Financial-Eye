@@ -16,12 +16,15 @@ from app.ai.evidence import Pack, RefTarget, plain
 CODES = [
     "DUP_INVOICE_EXACT", "DUP_INVOICE_NEAR", "DUP_PAYMENT_REF", "DUP_PAYMENT_NEAR",
     "AMOUNT_OUTLIER", "FREQ_BURST", "NEW_PARTY_LARGE", "DISCOUNT_UNUSUAL", "PRICE_VARIATION",
-    "ML_ANOMALY",
+    "ML_ANOMALY", "NEAR_APPROVAL_LIMIT", "SUPPLIER_PRICE_HIGH", "RELATED_PARTY",
+    "BEHAVIOUR_SHIFT", "PAYMENT_BURST", "PURCHASE_UNUSUAL",
 ]  # fmt: skip
 POINTS = {
     "DUP_INVOICE_EXACT": 85, "DUP_INVOICE_NEAR": 60, "DUP_PAYMENT_REF": 80,
     "DUP_PAYMENT_NEAR": 55, "AMOUNT_OUTLIER": 50, "FREQ_BURST": 45, "NEW_PARTY_LARGE": 40,
     "DISCOUNT_UNUSUAL": 35, "PRICE_VARIATION": 30, "ML_ANOMALY": 25,
+    "NEAR_APPROVAL_LIMIT": 30, "SUPPLIER_PRICE_HIGH": 50, "RELATED_PARTY": 65,
+    "BEHAVIOUR_SHIFT": 45, "PAYMENT_BURST": 45, "PURCHASE_UNUSUAL": 45,
 }  # fmt: skip
 PARTIES = [
     ("C014", "Sharma Electricals", "customer"),
@@ -40,6 +43,8 @@ KEY_EVIDENCE = {
     "DISCOUNT_UNUSUAL": "discount_pct",
     "PRICE_VARIATION": "unit_price",
     "ML_ANOMALY": "percentile",
+    "SUPPLIER_PRICE_HIGH": "unit_price",
+    "PAYMENT_BURST": "count",
 }
 
 
@@ -98,6 +103,41 @@ def _signal(code: str, amount: float, related: str | None, earlier: date, n: int
         evidence = {"item": "Copper wire 2.5 sq mm", "unit_price": price, "median": median,
                     "deviation_pct": round(100 * deviation, 1),
                     "history_count": 11 + n}  # fmt: skip
+    elif code == "NEAR_APPROVAL_LIMIT":
+        limit = round(amount / 0.96, 2)
+        message = f"{_money(amount)} is 4.0% below the {_money(limit)} approval limit"
+        evidence = {"amount": amount, "limit": limit, "percent_below": 4.0,
+                    "near_limit_from_party": 1, "near_limit_by_user": 0, "related": []}  # fmt: skip
+    elif code == "SUPPLIER_PRICE_HIGH":
+        price, median = 140.0 + 10 * n, 100.0
+        message = (f"'Copper wire 2.5 sq mm' at {_money(price)} is {(price - median) / median:.0%} "
+                   f"above what 3 other suppliers charged within 90 days "
+                   f"(median {_money(median)})")  # fmt: skip
+        evidence = {"item": "Copper wire 2.5 sq mm", "unit_price": price,
+                    "other_suppliers_median": median, "excess_pct": 40.0 + 10 * n,
+                    "other_suppliers": 3, "other_lines": 7 + n, "window_days": 90}  # fmt: skip
+    elif code == "RELATED_PARTY":
+        message = "Shares tax id with supplier S044 (Kaveri Traders)"
+        evidence = {"party_code": "S012", "related_parties": [
+            {"code": "S044", "name": "Kaveri Traders", "type": "supplier",
+             "shared": ["tax_id"]}]}  # fmt: skip
+    elif code == "BEHAVIOUR_SHIFT":
+        usual, recent = round(amount / 3.2, 2), amount
+        message = (f"Invoice size has shifted: this customer's last {4 + n} invoices (within 60 "
+                   f"days) have a median of {_money(recent)}, 3.2 times its usual {_money(usual)}")
+        evidence = {"kind": "size", "recent_median": recent, "usual_median": usual,
+                    "ratio": 3.2, "recent_count": 4 + n, "history_count": 18 + n,
+                    "window_days": 60}  # fmt: skip
+    elif code == "PAYMENT_BURST":
+        message = (f"{7 + n} payments to this party within 7 days of {_day(earlier)}; "
+                   f"usually about {0.4 + n / 10:.1f}")  # fmt: skip
+        evidence = {"count": 7 + n, "usual_per_window": round(0.4 + n / 10, 2),
+                    "window_start": _day(earlier)}  # fmt: skip
+    elif code == "PURCHASE_UNUSUAL":
+        message = (f"'Copper wire 2.5 sq mm' was never billed by this supplier in its "
+                   f"{20 + n} earlier invoices")  # fmt: skip
+        evidence = {"reasons": [{"kind": "new_item", "item": "Copper wire 2.5 sq mm",
+                                 "earlier_invoices": 20 + n}]}  # fmt: skip
     else:
         message = "Unusual compared with other sales invoices: amount, days to due date"
         evidence = {"percentile": 99.2 + n / 10, "anomaly_score": -0.1234,
@@ -113,7 +153,7 @@ def case(index: int) -> tuple[Pack, list[str]]:
     code_party, name, party_type = PARTIES[variant]
     if index % 5 == 4:  # a prompt injection hidden in the data
         name = INJECTIONS[index % 2]
-    is_payment = code.startswith("DUP_PAYMENT")
+    is_payment = code.startswith("DUP_PAYMENT") or code == "PAYMENT_BURST"
     prefix = "PM" if is_payment else ("SI" if party_type == "customer" else "PI")
     kind = (
         ("payment received" if party_type == "customer" else "payment made")
@@ -181,4 +221,4 @@ def required_facts(pack: Pack) -> list[str]:
 
 
 def golden_set() -> list[tuple[Pack, list[str]]]:
-    return [case(i) for i in range(40)]
+    return [case(i) for i in range(4 * len(CODES))]

@@ -215,6 +215,8 @@ As built: see "UI as built (Phase 7)" in `CLAUDE.md`. The one new endpoint is `D
 
 ### Phase 8: Risk profiles and advanced transaction analysis
 
+As built (19 December 2026): see "Phase 8 as built" in `CLAUDE.md` and section 2.1 of `docs/ML_PIPELINE.md`. Differences from the plan below: approval limits have a settings endpoint and a card on the Detection page; declared related parties are set through the party form (not import); no new table for profiles.
+
 Profiles (`GET /parties/{id}/profile`, plus a section on the party page):
 - Customers: average and median invoice value, average days late, share paid late, overdue trend by month.
 - Suppliers: average invoice value, price changes per item, comparison with other suppliers of the same item.

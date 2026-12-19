@@ -4,21 +4,25 @@ Run from backend/ after `python -m scripts.generate_data --companies 3`:
     .venv\\Scripts\\python -m scripts.load_generated --user admin@example.com --detect
 
 Reads data/generated/companies.csv, creates each company that does not exist yet, makes the user
-an admin of it, imports its parties, invoices, payments and bank transactions, and with --detect
-runs detection for it. A file a company already imported is refused, as in the app.
+an admin of it, applies its company_settings.json (approval limits), imports its parties, invoices,
+payments and bank transactions, and with --detect runs detection for it. A file a company
+already imported is refused, as in the app.
 For a single-company dataset (no companies.csv), name the company with --company and
 --company-name.
 """
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
+
+from sqlalchemy import select
 
 from app.db.session import SessionLocal, scope_session
 from app.ml.params import DetectionParams
 from app.ml.runner import execute_run, start_run
-from app.models import DetectionRun
+from app.models import CompanySettings, DetectionRun
 from app.services.companies import add_member, create_company, find_company, membership
 from app.services.imports import AlreadyImportedError, run_import
 from app.services.users import find_by_email
@@ -41,6 +45,13 @@ def load_company(code: str, name: str, folder: Path, email: str, detect: bool) -
         if membership(db, company.id, user.id) is None:
             add_member(db, company, user, "admin")
         scope_session(db, [company.id])
+        settings_file = folder / "company_settings.json"
+        if settings_file.exists():  # what the company would enter in its settings (see the docs)
+            wanted = json.loads(settings_file.read_text(encoding="utf-8"))
+            settings = db.scalar(
+                select(CompanySettings).where(CompanySettings.company_id == company.id)
+            )
+            settings.approval_limits = wanted.get("approval_limits", {})
         db.commit()
         print(f"\n{company.name} ({company.code}) from {folder}")
         for entity, file_name in FILES:

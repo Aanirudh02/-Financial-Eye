@@ -52,7 +52,7 @@ def test_same_seed_gives_identical_files():
 def test_volumes_match_the_plan(data: Dataset):
     customers = [p for p in data.parties if p.party_type == "customer"]
     assert len(customers) == 40
-    assert 25 <= len(data.parties) - len(customers) <= 30
+    assert 25 <= len(data.parties) - len(customers) <= 40  # incl. suppliers planted as related
     assert 2700 <= len(data.invoices) <= 3600
     assert 2300 <= len(data.payments) <= 3600
     sales = sum(i.total for i in data.invoices if i.invoice_type == "sales")
@@ -85,13 +85,17 @@ def test_records_can_be_told_apart(data: Dataset):
 
 
 def test_payments_match_their_invoices(data: Dataset):
-    duplicates = {id(label.record) for label in data.labels if isinstance(label.record, Payment)}
+    planted = {id(label.record) for label in data.labels if isinstance(label.record, Payment)}
+    duplicates = planted
     invoices = {(i.party.code, i.invoice_number): i for i in data.invoices}
     paid: dict[tuple, Decimal] = defaultdict(Decimal)
     for payment in data.payments:
         assert payment.amount > 0
         if payment.method == "cash":
             assert payment.amount <= 20000
+        if payment.invoice_number is None:  # planted payments that settle nothing
+            assert id(payment) in planted
+            continue
         key = (payment.party.code, payment.invoice_number)
         invoice = invoices[key]
         assert payment.direction == ("in" if invoice.invoice_type == "sales" else "out")
@@ -102,10 +106,10 @@ def test_payments_match_their_invoices(data: Dataset):
         assert amount <= invoices[key].total  # only injected duplicates overpay
 
 
-def test_answer_key_covers_every_type_at_about_three_percent(data: Dataset):
+def test_answer_key_covers_every_type_at_about_five_percent(data: Dataset):
     assert {label.anomaly_type for label in data.labels} == set(ANOMALY_COUNTS)
     records = len(data.invoices) + len(data.payments)
-    assert 0.02 <= len(data.labels) / records <= 0.04
+    assert 0.03 <= len(data.labels) / records <= 0.07
     ids = {id(r) for r in [*data.invoices, *data.payments]}
     assert all(id(label.record) in ids for label in data.labels)
 
@@ -196,6 +200,90 @@ def test_unusual_discounts_and_prices(data: Dataset):
             for line in invoice.lines
         ]
         assert max(deviations) > 0.3
+
+
+# ---------- Phase 8 patterns ----------
+
+
+def test_near_limit_records_sit_just_under_the_limit(data: Dataset):
+    limit = Decimal(data.settings["approval_limits"]["purchase"])
+    out_limit = Decimal(data.settings["approval_limits"]["out"])
+    assert limit == out_limit
+    for label in labels_of(data, "near_approval_limit"):
+        record = label.record
+        amount = record.total if isinstance(record, Invoice) else record.amount
+        assert limit * Decimal("0.95") <= amount < limit
+        if isinstance(record, Invoice):
+            assert record.invoice_type == "purchase"
+        else:
+            assert record.direction == "out"
+
+
+def test_supplier_price_high_lines_are_dearer_than_other_suppliers(data: Dataset):
+    for label in labels_of(data, "supplier_price_high"):
+        invoice = label.record
+        assert invoice.invoice_type == "purchase"
+        excess = []
+        for line in invoice.lines:
+            others = sorted(
+                float(other_line.unit_price)
+                for other in data.invoices
+                if other.invoice_type == "purchase" and other.party is not invoice.party
+                for other_line in other.lines
+                if other_line.description == line.description
+            )
+            if len(others) >= 3:
+                excess.append(float(line.unit_price) / others[len(others) // 2] - 1)
+        assert excess and max(excess) > 0.25, label.detail
+    parties = {label.record.party.code for label in data.labels
+               if label.anomaly_type == "supplier_price_high"}  # fmt: skip
+    assert len(parties) >= 2
+
+
+def test_related_parties_share_an_identifier_with_another_party(data: Dataset):
+    def digits(text):
+        return "".join(c for c in (text or "") if c.isdigit())[-10:]
+
+    for label in labels_of(data, "related_party"):
+        party = label.record.party
+        others = [p for p in data.parties if p is not party]
+        assert any(
+            (p.tax_id and party.tax_id and p.tax_id.lower() == party.tax_id.lower())
+            or (digits(p.phone) and digits(p.phone) == digits(party.phone))
+            or (p.email and party.email and p.email.lower() == party.email.lower())
+            or p.name.split()[:2] == party.name.split()[:2]
+            for p in others
+        ), label.detail
+
+
+def test_payment_bursts_are_many_payments_to_one_supplier_in_a_week(data: Dataset):
+    by_party = defaultdict(list)
+    for label in labels_of(data, "payment_burst"):
+        assert label.record.direction == "out"
+        by_party[label.record.party.code].append(label.record.payment_date)
+    for dates in by_party.values():
+        assert len(dates) >= 7
+        assert max(dates) - min(dates) <= timedelta(days=6)
+
+
+def test_purchase_unusual_records_are_purchases_of_long_standing_suppliers(data: Dataset):
+    for label in labels_of(data, "purchase_unusual"):
+        invoice = label.record
+        assert invoice.invoice_type == "purchase"
+        history = [
+            i for i in data.invoices
+            if i.party is invoice.party and i.invoice_date < invoice.invoice_date
+        ]  # fmt: skip
+        assert len(history) >= 6
+
+
+def test_behaviour_shifts_come_in_runs_by_one_party(data: Dataset):
+    by_party = defaultdict(list)
+    for label in labels_of(data, "behaviour_shift"):
+        by_party[label.record.party.code].append(label.record)
+    assert len(by_party) >= 3
+    for records in by_party.values():
+        assert len(records) >= 3
 
 
 def test_written_files_have_template_columns_and_a_separate_answer_key(tmp_path, data: Dataset):

@@ -16,9 +16,11 @@ Run from backend/:
 
 import argparse
 import csv
+import json
 import math
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -53,6 +55,13 @@ ANOMALY_COUNTS = {
     "new_party_large": 3,
     "discount_unusual": 20,
     "price_variation": 20,
+    # Phase 8 patterns; each count is the number of "stories" (see the inject_* methods)
+    "near_approval_limit": 4,
+    "supplier_price_high": 2,
+    "behaviour_shift": 6,
+    "purchase_unusual": 16,
+    "related_party": 4,
+    "payment_burst": 3,
 }
 
 # (description, sales price in rupees)
@@ -128,12 +137,16 @@ SIZES = {
         "dup_invoice_exact": 8, "dup_invoice_near": 5, "dup_payment_ref": 5,
         "dup_payment_near": 5, "amount_outlier": 8, "freq_burst": 2, "new_party_large": 1,
         "discount_unusual": 6, "price_variation": 6,
+        "near_approval_limit": 2, "supplier_price_high": 1, "behaviour_shift": 3,
+        "purchase_unusual": 6, "related_party": 2, "payment_burst": 1,
     }),
     # under 200 invoices and payments: too few for the model, so detection relies on rules
     "tiny": Size("tiny", 4, 2, ("rent",), 4, {
         "dup_invoice_exact": 2, "dup_invoice_near": 1, "dup_payment_ref": 1,
         "dup_payment_near": 1, "amount_outlier": 0, "freq_burst": 0, "new_party_large": 0,
         "discount_unusual": 1, "price_variation": 1,
+        "near_approval_limit": 0, "supplier_price_high": 0, "behaviour_shift": 0,
+        "purchase_unusual": 0, "related_party": 0, "payment_burst": 0,
     }),
 }  # fmt: skip
 # --companies N: (code, name, size) of each company, in order; more than four are medium
@@ -243,6 +256,8 @@ class Dataset:
     payments: list[Payment]
     bank: list[BankTxn]
     labels: list[Label]
+    # what the company would enter in its settings, e.g. approval limits (not part of the answers)
+    settings: dict = field(default_factory=dict)
 
 
 def fy(day: date) -> str:
@@ -262,6 +277,9 @@ def robust_z(value: float, history: list[float]) -> float:
 class Generator:
     def __init__(self, seed: int, end: date, size: Size = SIZES["large"]):
         self.rng = np.random.default_rng(seed)
+        # the Phase 8 patterns draw from their own stream, so adding them left the draws of the
+        # older parts of the data as they were
+        self.rng_extra = np.random.default_rng([seed, 8])
         self.end = end
         self.size = size
         self.start = self._months_before(end, size.months)
@@ -271,10 +289,24 @@ class Generator:
         self.bank: list[BankTxn] = []
         self.labels: list[Label] = []
         self.anomalous: set[int] = set()  # ids of records already used by an anomaly
+        self.labelled: set[int] = set()  # ids of records that have an answer-key row
         self.used_refs: set[str] = set()
         self.used_names: set[str] = set()
+        self.used_stems: set[str] = set()  # first two words: also the e-mail domain
+        self.approval_limit: Decimal | None = None
+        self.slowdowns: dict[Party, tuple[date, int]] = {}  # party -> (from this day, extra days)
+        self.related_pairs: list[tuple[Party, Party, str]] = []  # (new, original, what is shared)
 
     # ---------- helpers ----------
+
+    @contextmanager
+    def extra_stream(self):
+        """Run a block with the Phase 8 random stream in place of the main one."""
+        main, self.rng = self.rng, self.rng_extra
+        try:
+            yield
+        finally:
+            self.rng = main
 
     @staticmethod
     def _months_before(end: date, months: int) -> date:
@@ -304,9 +336,13 @@ class Generator:
 
     def company_name(self) -> str:
         while True:
-            name = f"{self.pick(NAME_FIRST)} {self.pick(NAME_SECOND)} {self.pick(NAME_SUFFIX)}"
-            if name not in self.used_names:
+            first, second = self.pick(NAME_FIRST), self.pick(NAME_SECOND)
+            name = f"{first} {second} {self.pick(NAME_SUFFIX)}"
+            # a stem is used once: look-alike names and shared e-mail domains between ordinary
+            # parties are left to the planted related parties (real books have a few of both)
+            if name not in self.used_names and f"{first} {second}" not in self.used_stems:
                 self.used_names.add(name)
+                self.used_stems.add(f"{first} {second}")
                 return name
 
     def tax_id(self) -> str:
@@ -358,6 +394,10 @@ class Generator:
                 return ref
 
     def label(self, anomaly_type: str, record, detail: str, related=None) -> None:
+        """One label per record: when two plants hit the same record, the first one counts."""
+        if id(record) in self.labelled:
+            return
+        self.labelled.add(id(record))
         self.labels.append(Label(anomaly_type, record, detail, related))
         self.anomalous.add(id(record))
 
@@ -681,6 +721,9 @@ class Generator:
                         )
                 case _:
                     day = due + timedelta(days=self.randint(-5, 3))
+                    slowdown = self.slowdowns.get(party)
+                    if slowdown and invoice.invoice_date >= slowdown[0]:
+                        day += timedelta(days=slowdown[1])  # no random draw: the stream is kept
                     self.pay(invoice, invoice.total, max(day, invoice.invoice_date))
 
     # ---------- duplicates (after numbering, so copies share numbers) ----------
@@ -785,6 +828,331 @@ class Generator:
                 interest = round_money(Decimal(str(self.rng.uniform(1500, 4000))))
                 self.bank.append(BankTxn(last, "INTEREST CREDIT", None, interest, "in"))
 
+    # ---------- Phase 8 patterns (all drawn from the extra random stream) ----------
+
+    def stock_suppliers_with(self, minimum: int) -> list[Party]:
+        return [
+            p for p in self.parties if p.kind == "stock" and len(self.invoices_of(p)) >= minimum
+        ]
+
+    def by_date(self, party: Party) -> list[Invoice]:
+        return sorted(self.invoices_of(party), key=lambda inv: inv.invoice_date)
+
+    def set_approval_limit(self) -> None:
+        """A limit a little above the 98th percentile of purchase totals, in round rupees."""
+        totals = [float(i.total) for i in self.invoices if i.invoice_type == "purchase"]
+        p98 = float(np.percentile(totals, 98))
+        step = 50000 if p98 > 100000 else 10000
+        self.approval_limit = Decimal(math.ceil(p98 / step) * step)
+
+    def fit_total(self, invoice: Invoice, low: Decimal, high: Decimal) -> bool:
+        """Scale the quantities, then nudge the biggest price by a few percent, until the total
+        lands inside [low, high]. Restores the invoice when it cannot."""
+        backup = [(li, li.quantity, li.unit_price) for li in invoice.lines]
+        target = (low + high) / 2
+        for _ in range(8):
+            total = invoice.total
+            if low <= total <= high:
+                return True
+            factor = target / total
+            if abs(factor - 1) > Decimal("0.04"):
+                for line in invoice.lines:
+                    line.quantity = Decimal(max(1, round(float(line.quantity * factor))))
+            else:
+                line = max(invoice.lines, key=lambda li: li.quantity * li.unit_price)
+                line.unit_price = round_money(line.unit_price * factor)
+        if low <= invoice.total <= high:
+            return True
+        for line, quantity, unit_price in backup:
+            line.quantity, line.unit_price = quantity, unit_price
+        return False
+
+    def inject_near_limit_invoices(self, stories: int) -> None:
+        """A supplier whose invoices keep landing just under the purchase approval limit."""
+        limit = self.approval_limit
+        low, high = limit * Decimal("0.957"), limit * Decimal("0.99")
+        suppliers = self.stock_suppliers_with(25)
+        for i in self.rng.choice(len(suppliers), size=stories, replace=False):
+            party = suppliers[i]
+            base = self.random_date(
+                self.start + timedelta(days=150), self.end - timedelta(days=150)
+            )
+            window = self.eligible(
+                inv for inv in self.invoices_of(party)
+                if base <= inv.invoice_date <= base + timedelta(days=100)
+            )  # fmt: skip
+            self.rng.shuffle(window)
+            done = 0
+            for invoice in window:
+                if done == 3:
+                    break
+                if self.fit_total(invoice, low, high):
+                    below = 100 * (1 - invoice.total / limit)
+                    self.label(
+                        "near_approval_limit", invoice,
+                        f"total {invoice.total} is {below:.1f}% below the {limit} approval limit",
+                    )  # fmt: skip
+                    done += 1
+
+    def inject_near_limit_payments(self, stories: int) -> None:
+        """A supplier paid in several amounts just under the payment approval limit."""
+        limit = self.approval_limit
+        suppliers = self.stock_suppliers_with(25)
+        for i in self.rng.choice(len(suppliers), size=stories, replace=False):
+            party = suppliers[i]
+            first = self.random_date(
+                self.start + timedelta(days=150), self.end - timedelta(days=70)
+            )
+            for _ in range(3):
+                day = first + timedelta(days=self.randint(0, 60))
+                amount = round_money(limit * Decimal(str(round(self.rng.uniform(0.957, 0.99), 4))))
+                payment = self.add_payment("out", party, day, amount, "bank")
+                below = 100 * (1 - amount / limit)
+                self.label(
+                    "near_approval_limit", payment,
+                    f"payment {amount} is {below:.1f}% below the {limit} approval limit",
+                )  # fmt: skip
+
+    def add_payment(
+        self, direction: str, party: Party, day: date, amount: Decimal, method: str
+    ) -> Payment:
+        payment = Payment(direction, party, day, amount, method, self.reference(method), None)
+        self.payments.append(payment)
+        return payment
+
+    def inject_supplier_price_high(self, count: int) -> None:
+        """A supplier that always charges 40-70% more than the others for one item."""
+        sellers: dict[str, set[Party]] = defaultdict(set)
+        for party in self.parties:
+            if party.kind == "stock":
+                for item in party.items:
+                    sellers[item.description].add(party)
+        pairs = []
+        for party in self.parties:
+            if party.kind != "stock":
+                continue
+            for item in party.items:
+                lines = [
+                    (inv, li) for inv in self.invoices_of(party) for li in inv.lines
+                    if li.description == item.description
+                ]  # fmt: skip
+                if len(sellers[item.description]) >= 4 and 12 <= len(lines) <= 30:
+                    pairs.append((party, item, lines))
+        used: set[Party] = set()
+        for i in self.rng.permutation(len(pairs)):
+            party, item, lines = pairs[i]
+            if party in used or len(used) == count:
+                continue
+            used.add(party)
+            factor = Decimal(str(round(self.rng.uniform(1.4, 1.7), 2)))
+            for _, line in lines:
+                line.unit_price = round_money(line.unit_price * factor)
+            for invoice in {id(inv): inv for inv, _ in lines}.values():
+                self.label(
+                    "supplier_price_high", invoice,
+                    f"'{item.description}' charged at {factor}x what other suppliers charge",
+                )  # fmt: skip
+
+    def inject_size_shifts(self, count: int) -> None:
+        """A party's invoices jump to about three times their usual size and stay there."""
+        trading = [
+            p for p in self.parties
+            if p.kind in ("customer", "stock") and 30 <= len(self.invoices_of(p)) <= 48
+        ]  # fmt: skip
+        # a busy party's 60-day window holds too many ordinary invoices for six big ones to move
+        # its median: that is an amount outlier, not a change of behaviour
+        done = 0
+        for i in self.rng.permutation(len(trading)):
+            if done == count:
+                break
+            ordered = self.by_date(trading[i])
+            for _ in range(10):
+                s = self.randint(10, len(ordered) - 6)
+                shifted = ordered[s : s + 6]
+                if (
+                    # six months of history before the 60-day window
+                    shifted[0].invoice_date >= self.start + timedelta(days=250)
+                    and shifted[-1].invoice_date - shifted[0].invoice_date <= timedelta(days=80)
+                    and all(id(inv) not in self.anomalous for inv in shifted)
+                    and sum(
+                        shifted[-1].invoice_date - timedelta(days=60) < inv.invoice_date
+                        <= shifted[-1].invoice_date
+                        for inv in ordered
+                    ) <= 8
+                ):
+                    break
+            else:
+                continue
+            factor = float(self.rng.uniform(3.0, 3.6))
+            for invoice in shifted:
+                for line in invoice.lines:
+                    line.quantity = Decimal(max(1, round(float(line.quantity) * factor)))
+            for invoice in shifted:
+                self.label(
+                    "behaviour_shift", invoice,
+                    f"invoice size about {factor:.1f}x the party's usual",
+                )  # fmt: skip
+            done += 1
+
+    def plan_slowdowns(self, count: int) -> None:
+        """Parties that used to pay on time and, from a date on, pay 5-8 weeks late."""
+        prompt = [
+            p for p in self.parties
+            if p.kind in ("customer", "stock") and p.pay_style == "prompt"
+            and 25 <= len(self.invoices_of(p)) <= 48
+        ]  # fmt: skip
+        for i in self.rng.permutation(len(prompt))[:count]:
+            self.slowdowns[prompt[i]] = (self.end - timedelta(days=240), self.randint(35, 60))
+
+    def label_slowdowns(self) -> None:
+        """After payments exist: every invoice settled after the slowdown began."""
+        for party, (since, extra) in self.slowdowns.items():
+            paid_numbers = {
+                p.invoice_number for p in self.payments
+                if p.party is party and p.invoice_number
+            }  # fmt: skip
+            settled = [
+                inv for inv in self.by_date(party)
+                if inv.invoice_date >= since and inv.invoice_number in paid_numbers
+                and id(inv) not in self.anomalous
+            ]  # fmt: skip
+            for invoice in settled:
+                self.label("behaviour_shift", invoice, f"paying {extra} days later than before")
+
+    def inject_unusual_purchases(self, count: int) -> None:
+        """Half: an item the supplier never billed before. Half: a quantity 6-10 times usual."""
+        catalogue = [Item(d, p) for d, p in PRODUCTS]
+        suppliers = self.stock_suppliers_with(30)
+        order = [int(i) for i in self.rng.permutation(len(suppliers))]
+        new_items, spikes = (count + 1) // 2, count // 2
+        for n, i in enumerate(order[: new_items + spikes]):
+            party = suppliers[i]
+            ordered = [inv for inv in self.by_date(party)]
+            if n < new_items:
+                owned = {item.description for item in party.items}
+                item = self.pick([it for it in catalogue if it.description not in owned])
+                candidates = [
+                    inv for inv in ordered[20:]
+                    if inv.invoice_date >= self.start + timedelta(days=210)
+                    and id(inv) not in self.anomalous
+                ]  # fmt: skip
+                if not candidates:
+                    continue
+                invoice = self.pick(candidates)
+                price = Item(item.description, item.price * PURCHASE_MARGIN)
+                invoice.lines.append(
+                    Line(item.description, self.quantity(price, party.scale),
+                         self.price(price, invoice.invoice_date))  # fmt: skip
+                )
+                self.label(
+                    "purchase_unusual", invoice,
+                    f"'{item.description}' never billed by this supplier",
+                )  # fmt: skip
+            else:
+                options = []
+                for k, invoice in enumerate(ordered):
+                    if k < 15 or id(invoice) in self.anomalous:
+                        continue
+                    for line in invoice.lines:
+                        history = [
+                            float(li.quantity) for earlier in ordered[:k] for li in earlier.lines
+                            if li.description == line.description
+                        ]  # fmt: skip
+                        if len(history) >= 8 and line.unit_price < 1000:
+                            options.append((invoice, line, float(np.median(history))))
+                if not options:
+                    continue
+                invoice, line, usual = self.pick(options)
+                line.quantity = Decimal(max(int(usual * 7), int(usual) + 15))
+                self.label(
+                    "purchase_unusual", invoice,
+                    f"'{line.description}' quantity {line.quantity} against a usual {usual:g}",
+                )  # fmt: skip
+
+    def inject_related_parties(self, count: int) -> None:
+        """New suppliers that share a tax id, phone, e-mail or (nearly) the name of a party the
+        company already deals with. Each gets a few invoices that are paid."""
+        catalogue = [Item(d, p) for d, p in PRODUCTS]
+        last_code = max(int(p.code[1:]) for p in self.parties if p.party_type == "supplier")
+        customers = [p for p in self.parties if p.party_type == "customer"]
+        suppliers = [p for p in self.parties if p.kind == "stock"]
+        for n in range(count):
+            kind = ["tax_id", "phone", "email", "name"][n % 4]
+            pool = customers if kind in ("phone", "email") else suppliers
+            pool = [
+                p for p in pool
+                if len(self.invoices_of(p)) >= 5
+                and (p.phone if kind == "phone" else p.email if kind == "email" else True)
+            ]  # fmt: skip
+            original = self.pick(pool)
+            party = self.stock_supplier(last_code + n + 1, catalogue)
+            match kind:
+                case "tax_id":
+                    party.tax_id = original.tax_id.lower()
+                case "phone":
+                    digits = "".join(c for c in original.phone if c.isdigit())[-10:]
+                    party.phone = f"{digits[:5]}-{digits[5:]}"
+                case "email":
+                    party.email = original.email.upper()
+                case "name":
+                    words = original.name.split()
+                    party.name = f"{words[0]} {words[1]} Private Limited"
+            self.parties.append(party)
+            for day in sorted(
+                self.random_date(self.end - timedelta(days=300), self.end - timedelta(days=60))
+                for _ in range(self.randint(2, 4))
+            ):
+                invoice = self.new_invoice("purchase", party, day, self.trade_lines(party, day))
+                invoice.invoice_number = self.supplier_number(party, day)
+                due = invoice.due_date + timedelta(days=self.randint(-5, 3))
+                self.pay(invoice, invoice.total, due)
+            self.related_pairs.append((party, original, kind))
+
+    def label_related_parties(self) -> None:
+        """After the final sort: the rule flags the first invoice of each party in a pair."""
+        said: set[int] = set()
+        for new, original, kind in self.related_pairs:
+            for party, other in ((new, original), (original, new)):
+                first = next(inv for inv in self.invoices if inv.party is party)
+                if id(first) in said or id(first) in self.anomalous:
+                    continue
+                said.add(id(first))
+                self.label(
+                    "related_party", first, f"{party.code} shares its {kind} with {other.code}"
+                )  # fmt: skip
+
+    def weekly_payment_rate(self, party: Party) -> float:
+        """Payments made to a supplier per week over its active span.
+
+        A busy supplier hides a burst; at 0.5 a week, seven in one week stands out."""
+        days = sorted(p.payment_date for p in self.payments if p.party is party)
+        if len(days) < 2:
+            return 0.0
+        return len(days) * 7 / max((days[-1] - days[0]).days + 1, 7)
+
+    def inject_payment_bursts(self, count: int) -> None:
+        """7-9 unallocated payments to one supplier within six days, in different amounts."""
+        suppliers = [
+            p for p in self.stock_suppliers_with(25) if self.weekly_payment_rate(p) <= 0.5
+        ]
+        if len(suppliers) < count:  # keep the quietest ones
+            suppliers = sorted(self.stock_suppliers_with(25), key=self.weekly_payment_rate)[:count]
+        for i in self.rng.choice(len(suppliers), size=count, replace=False):
+            party = suppliers[i]
+            totals = [float(inv.total) for inv in self.invoices_of(party)]
+            usual = Decimal(str(float(np.median(totals))))
+            first = self.random_date(
+                self.start + timedelta(days=150), self.end - timedelta(days=10)
+            )
+            size = self.randint(7, 9)
+            for _ in range(size):
+                day = first + timedelta(days=self.randint(0, 5))
+                amount = round_money(usual * Decimal(str(round(self.rng.uniform(0.2, 0.9), 3))))
+                payment = self.add_payment("out", party, day, amount, self.pick(["bank", "cheque"]))
+                self.label(
+                    "payment_burst", payment, f"{size} payments to the supplier within 6 days"
+                )
+
     # ---------- run ----------
 
     def run(self) -> Dataset:
@@ -797,16 +1165,43 @@ class Generator:
         self.inject_new_party_large(counts["new_party_large"])
         self.inject_unusual_discounts(counts["discount_unusual"])
         self.inject_price_changes(counts["price_variation"])
+        with self.extra_stream():
+            self.inject_supplier_price_high(counts["supplier_price_high"])
+            # a change of payment delay needs six months of earlier history and then months of
+            # settled invoices: more than a year of books
+            delay_shifts = counts["behaviour_shift"] // 2 if self.size.months >= 18 else 0
+            self.inject_size_shifts(counts["behaviour_shift"] - delay_shifts)
+            self.inject_unusual_purchases(counts["purchase_unusual"])
+            if counts["near_approval_limit"]:
+                self.set_approval_limit()
+                payment_stories = 1 if counts["near_approval_limit"] >= 2 else 0
+                self.inject_near_limit_invoices(counts["near_approval_limit"] - payment_stories)
+            self.plan_slowdowns(delay_shifts)
         self.assign_numbers()
         self.make_payments()
         self.inject_duplicate_invoices(counts["dup_invoice_exact"], counts["dup_invoice_near"])
         self.inject_duplicate_payments(counts["dup_payment_ref"], counts["dup_payment_near"])
+        with self.extra_stream():
+            self.label_slowdowns()
+            self.inject_related_parties(counts["related_party"])
+            if counts["payment_burst"]:
+                self.inject_payment_bursts(counts["payment_burst"])
+            if counts["near_approval_limit"] >= 2:
+                self.inject_near_limit_payments(1)
         self.make_bank()
 
         self.invoices.sort(key=lambda inv: (inv.invoice_date, inv.invoice_type, inv.party.code))
         self.payments.sort(key=lambda p: (p.payment_date, p.direction, p.party.code))
         self.bank.sort(key=lambda b: (b.txn_date, b.direction, b.description))
-        return Dataset(self.parties, self.invoices, self.payments, self.bank, self.labels)
+        self.label_related_parties()
+        settings = {}
+        if self.approval_limit is not None:
+            settings["approval_limits"] = {
+                "purchase": str(self.approval_limit), "out": str(self.approval_limit)
+            }  # fmt: skip
+        return Dataset(
+            self.parties, self.invoices, self.payments, self.bank, self.labels, settings
+        )
 
 
 def generate(seed: int = 42, end: date = DEFAULT_END, size: str = "large") -> Dataset:
@@ -918,6 +1313,10 @@ def write(data: Dataset, out: Path, xlsx: bool = False) -> None:
         if xlsx:
             write_xlsx(out / f"{name}.xlsx", columns, rows)
 
+    if data.settings:  # what the company would enter itself; load_generated applies it
+        (out / "company_settings.json").write_text(
+            json.dumps(data.settings, indent=2), encoding="utf-8"
+        )
     evaluation = out / "evaluation"
     evaluation.mkdir(exist_ok=True)
     write_csv(evaluation / "answer_key.csv", ANSWER_KEY_COLUMNS, answer_key_rows(data))

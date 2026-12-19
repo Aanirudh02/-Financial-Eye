@@ -34,6 +34,15 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 | GET, PATCH | `/parties/{id}` | R / W | Detail, update |
 | DELETE | `/parties/{id}` | W | Only without invoices (cancelled ones count) and payments, else 409; audited as `party.deleted` |
 | GET | `/parties/{id}/summary` | R | Totals, outstanding, history, flags |
+| GET | `/parties/{id}/profile` | R | Invoice size (average, median, largest), days late and share paid late, late invoices by due month (12 months), supplier prices per item against other suppliers, flags by level, signal and outcome |
+
+`PATCH /parties/{id}` also takes `is_related_party` and `related_note` (the declaration used by `RELATED_PARTY`; audited as `party.related_changed`). Declared related parties are set here or in the form, not by import.
+
+### Settings
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/settings/approval-limits` | R | Limits for `sales`, `purchase`, `in`, `out` (null: none) |
+| PUT | `/settings/approval-limits` | admin | Replace the limits (amounts above zero); audited as `settings.approval_limits_changed` |
 
 ### Invoices
 | Method | Path | Role | Purpose |

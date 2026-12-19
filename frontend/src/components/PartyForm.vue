@@ -19,6 +19,8 @@ const form = reactive({
   tax_id: props.party?.tax_id ?? '',
   email: props.party?.email ?? '',
   phone: props.party?.phone ?? '',
+  is_related_party: props.party?.is_related_party ?? false,
+  related_note: props.party?.related_note ?? '',
 })
 const error = ref<string | null>(null)
 const busy = ref(false)
@@ -33,6 +35,8 @@ async function submit() {
     tax_id: blankToNull(form.tax_id),
     email: blankToNull(form.email),
     phone: blankToNull(form.phone),
+    is_related_party: form.is_related_party,
+    related_note: form.is_related_party ? blankToNull(form.related_note) : null,
   }
   try {
     const saved = props.party
@@ -104,6 +108,27 @@ async function submit() {
           class="input"
         />
       </label>
+      <div class="sm:col-span-2 rounded-xl border border-line bg-subtle p-3">
+        <label class="flex items-start gap-3">
+          <input v-model="form.is_related_party" type="checkbox" class="mt-1 size-4 accent-brand" />
+          <span>
+            <span class="font-medium text-ink">A related party</span>
+            <span class="block text-xs text-muted">
+              For example a director's family business. Invoices from or to a related party that
+              are larger than usual are flagged for a second look.
+            </span>
+          </span>
+        </label>
+        <label v-if="form.is_related_party" class="field mt-3">
+          <span class="field-label">How are they related? <span class="optional">(optional)</span></span>
+          <input
+            v-model="form.related_note"
+            maxlength="500"
+            placeholder="Brother of the owner"
+            class="input"
+          />
+        </label>
+      </div>
     </div>
     <p v-if="party" class="mt-3 text-xs text-muted">
       Type and code cannot change after creation, because invoices and imports refer to them.

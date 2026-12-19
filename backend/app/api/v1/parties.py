@@ -9,7 +9,9 @@ from app.models import Alert, Party
 from app.schemas.alerts import AlertSummary
 from app.schemas.dashboard import PartySummary
 from app.schemas.party import PartyCreate, PartyOut, PartyType, PartyUpdate
+from app.schemas.profile import PartyProfile
 from app.services import alerts as alert_service
+from app.services import audit
 from app.services.dashboard import party_summary
 from app.services.normalize import normalize_name
 from app.services.parties import (
@@ -20,6 +22,7 @@ from app.services.parties import (
     get_party,
     update_party,
 )
+from app.services.profiles import party_profile
 
 router = APIRouter(prefix="/parties", tags=["parties"])
 
@@ -85,7 +88,16 @@ def update(party_id: int, body: PartyUpdate, db: DbSession, ctx: CompanyWriter) 
     changes = body.model_dump(exclude_unset=True)
     if changes.get("name", "") is None:
         raise HTTPException(status_code=422, detail="name cannot be empty")
-    party = update_party(get_or_404(db, ctx.company_id, party_id), changes)
+    if "is_related_party" in changes and changes["is_related_party"] is None:
+        raise HTTPException(status_code=422, detail="is_related_party must be true or false")
+    party = get_or_404(db, ctx.company_id, party_id)
+    was_related = party.is_related_party
+    update_party(party, changes)
+    if party.is_related_party != was_related:
+        audit.record(
+            db, ctx.company_id, ctx.user, "party.related_changed", audit.PARTY, party.id,
+            code=party.code, is_related_party=party.is_related_party, note=party.related_note,
+        )  # fmt: skip
     db.commit()
     return PartyOut.model_validate(party)
 
@@ -104,6 +116,12 @@ def delete(party_id: int, db: DbSession, ctx: CompanyWriter) -> None:
 def summary(party_id: int, db: DbSession, ctx: CompanyScope, today: Today) -> PartySummary:
     """Totals, balances and open flags for one customer or supplier."""
     return party_summary(db, get_or_404(db, ctx.company_id, party_id), today)
+
+
+@router.get("/{party_id}/profile")
+def profile(party_id: int, db: DbSession, ctx: CompanyScope, today: Today) -> PartyProfile:
+    """How the party usually behaves: invoice sizes, payment timing, supplier prices, alerts."""
+    return party_profile(db, get_or_404(db, ctx.company_id, party_id), today)
 
 
 @router.get("/{party_id}/alerts")
