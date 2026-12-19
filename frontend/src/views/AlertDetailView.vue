@@ -19,7 +19,7 @@ import {
 import { explainAlert, type AiResult } from '../api/ai'
 import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
-import { SIGNAL_NAMES } from '../api/detection'
+import { LEARNED_CODE, SIGNAL_NAMES } from '../api/detection'
 import AiText from '../components/AiText.vue'
 import AlertBadges from '../components/AlertBadges.vue'
 import { day, money, when } from '../format'
@@ -185,6 +185,27 @@ function evidenceText(value: unknown): string {
     .join('\n')
 }
 
+const reasons = computed(() => alert.value?.signals.filter((s) => s.code !== LEARNED_CODE) ?? [])
+
+/** How the learned model came to the score, when one is in use. */
+const ranking = computed(() => {
+  const entry = alert.value?.signals.find((s) => s.code === LEARNED_CODE)
+  if (!entry) return null
+  const influences = (entry.evidence.main_influences ?? []) as {
+    feature: string
+    effect: 'raises' | 'lowers'
+  }[]
+  return {
+    version: entry.evidence.model_version,
+    influences: influences.map(({ feature, effect }) => {
+      const code = feature.replace(/^no /, '')
+      const name = SIGNAL_NAMES[code]
+      if (!name) return { text: feature, effect }
+      return { text: feature === code ? name : `Not flagged for: ${name}`, effect }
+    }),
+  }
+})
+
 /** Evidence as readable lines; the related references are shown as links below. */
 const evidenceLines = (evidence: Record<string, unknown>): [string, string][] =>
   Object.entries(evidence)
@@ -281,7 +302,7 @@ const evidenceLines = (evidence: Record<string, unknown>): [string, string][] =>
       <div class="card p-5">
         <h2 class="card-title">Why it was flagged</h2>
         <ul class="mt-1 divide-y divide-line">
-          <li v-for="signal in alert.signals" :key="signal.code" class="py-3">
+          <li v-for="signal in reasons" :key="signal.code" class="py-3">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <span class="font-medium">{{ SIGNAL_NAMES[signal.code] ?? signal.code }}</span>
               <span class="text-xs text-muted">
@@ -301,6 +322,27 @@ const evidenceLines = (evidence: Record<string, unknown>): [string, string][] =>
             </dl>
           </li>
         </ul>
+        <div v-if="ranking" class="mt-1 rounded-lg bg-subtle px-3 py-2">
+          <p>
+            The score of {{ alert.risk_score }} was set by the model learned from this company's
+            closed cases (version {{ ranking.version }}). What mattered most:
+          </p>
+          <ul class="mt-1">
+            <li
+              v-for="item in ranking.influences"
+              :key="item.text"
+              class="flex items-center justify-between gap-3 py-0.5"
+            >
+              <span class="first-letter:uppercase">{{ item.text }}</span>
+              <span
+                class="badge shrink-0"
+                :class="item.effect === 'raises' ? 'badge-amber' : 'badge-blue'"
+              >
+                {{ item.effect === 'raises' ? 'Raised it' : 'Lowered it' }}
+              </span>
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- explanation -->

@@ -259,3 +259,32 @@ def test_party_keys_are_filled_for_existing_parties_and_removed_on_downgrade(eng
         assert "tax_id_key" not in columns and "is_related_party" not in columns
         assert connection.scalar(text("SELECT count(*) FROM parties")) == 2
     migrate(engine, "upgrade", "head")
+
+
+def test_model_versions_are_kept_and_protected(engine: Engine):
+    migrate(engine, "upgrade", "head")
+    with engine.connect() as connection:
+        privileges = connection.execute(text(
+            "SELECT has_table_privilege(r, 'ml_models', 'SELECT'), "
+            "has_table_privilege(r, 'ml_models', 'INSERT'), "
+            "has_table_privilege(r, 'ml_models', 'UPDATE'), "
+            "has_table_privilege(r, 'ml_models', 'DELETE'), "
+            "has_column_privilege(r, 'ml_models', 'status', 'UPDATE'), "
+            "has_column_privilege(r, 'ml_models', 'params', 'UPDATE') "
+            "FROM (VALUES ('financial_eye_app')) AS t(r)"
+        )).one()  # fmt: skip
+        assert tuple(privileges) == (True, True, False, False, True, False)
+        secured = connection.scalar(text(
+            "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class "
+            "WHERE relname = 'ml_models'"
+        ))  # fmt: skip
+        assert secured
+    migrate(engine, "downgrade", "0006")
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT to_regclass('ml_models')")) is None
+        columns = connection.scalars(text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'detection_runs'"
+        )).all()  # fmt: skip
+        assert "model_versions" not in columns
+    migrate(engine, "upgrade", "head")

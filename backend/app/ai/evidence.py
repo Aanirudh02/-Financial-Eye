@@ -20,6 +20,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ml.scoring import LEARNED
 from app.models import Alert
 from app.schemas.alerts import AlertOut, AlertRecord, RelatedRecord
 from app.services import alerts as alert_service
@@ -131,7 +132,8 @@ def _refs(detail: AlertOut) -> dict[str, RefTarget]:
 
 
 def explanation_pack(db: Session, alert: Alert, today: date) -> Pack:
-    """The record, its signals and evidence, related records and a short party profile."""
+    """The record, its signals and evidence, related records and a short party profile. The learned
+    model's entry is left out: it ranks the record, and the reasons are in the signals."""
     detail = alert_service.detail(db, alert, can_edit=False)
     return _alert_pack("explanation", db, alert, detail, today)
 
@@ -150,7 +152,7 @@ def _alert_pack(kind: str, db: Session, alert: Alert, detail: AlertOut, today: d
         "signals": [  # strongest first
             {"code": s.code, "source": s.source, "points": s.points, "message": s.message,
              "evidence": s.evidence}  # fmt: skip
-            for s in detail.signals
+            for s in detail.signals if s.code != LEARNED
         ],
         "related_records": [_record(r) for r in detail.related],
         "party_profile": _party_profile(db, alert.company_id, record.party.id, alert.id, today)

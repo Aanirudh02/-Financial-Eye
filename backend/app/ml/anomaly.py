@@ -1,16 +1,26 @@
-"""Isolation Forest over invoices and payments (docs/ML_PIPELINE.md, sections 3 to 5).
+"""Isolation Forest and Local Outlier Factor over invoices and payments (docs/ML_PIPELINE.md,
+sections 3 to 5).
 
-Random splits isolate unusual records in fewer steps than normal ones. The model finds odd
-combinations no single rule looks for. It gives no reasons, so a flag lists the features furthest
+Isolation Forest: random splits isolate unusual records in fewer steps than normal ones. Local
+Outlier Factor: an unusual record lies where its nearest neighbours are sparse. Both find odd
+combinations no single rule looks for. They give no reasons, so a flag lists the features furthest
 from the group's median: a description of the record, not an account of the model's decision.
 
 Separate models for sales invoices, purchase invoices and payments; a group below the minimum
-size is skipped (rules only). Party features use only records dated before the one scored.
+size is skipped (rules and the statistical detector only). Party features use only records dated
+before the one scored.
+
+A run fits on the company's current records and scores them. An evaluation must not let a model see
+the records it is tested on, so it passes `fit_before`: the model then learns only from records
+dated before that day.
 """
+
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
+from sklearn.neighbors import LocalOutlierFactor
 
 from app.ml.frames import Frames
 from app.ml.params import ModelParams
@@ -108,28 +118,85 @@ def payment_features(frames: Frames) -> pd.DataFrame:
     return _common(frames.payments, "payment_date", "amount")[PAYMENT_FEATURES]
 
 
-def _score_group(
-    entity_type: EntityType,
-    ids: pd.Series,
-    features: pd.DataFrame,
-    params: ModelParams,
-    group_name: str,
-) -> tuple[list[Signal], int]:
-    """Signals for the top `contamination` share of one group, and the number scored."""
-    if len(features) < params.min_group_size:
-        return [], 0
-    model = IsolationForest(
-        n_estimators=params.n_estimators,
-        max_samples="auto",
-        contamination=params.contamination,
-        random_state=params.random_state,
-    )
-    values = features.to_numpy(dtype=float)
-    model.fit(values)
-    raw = -model.score_samples(values)  # higher = more unusual
-    percentile = pd.Series(raw).rank(pct=True).to_numpy() * 100
-    cutoff = 100 * (1 - params.contamination)
+@dataclass(frozen=True)
+class Group:
+    """Records one model is fitted on and scores: comparable ones only."""
 
+    entity_type: EntityType
+    key: str  # sales_invoices, purchase_invoices, payments_in, payments_out
+    label: str
+    ids: np.ndarray
+    dates: pd.Series
+    features: pd.DataFrame
+
+
+def groups(frames: Frames) -> list[Group]:
+    found: list[Group] = []
+
+    def add(entity_type, frame, features, kind_column, kinds, date_column) -> None:
+        for kind, key, label in kinds:
+            mask = (frame[kind_column] == kind).to_numpy()
+            found.append(
+                Group(entity_type, key, label, frame["id"][mask].to_numpy(),
+                      frame[date_column][mask].reset_index(drop=True),
+                      features[mask].reset_index(drop=True))
+            )  # fmt: skip
+
+    if not frames.invoices.empty:
+        kinds = (("sales", "sales_invoices", "sales invoices"),
+                 ("purchase", "purchase_invoices", "purchase invoices"))  # fmt: skip
+        add("invoice", frames.invoices, invoice_features(frames), "invoice_type", kinds,
+            "invoice_date")  # fmt: skip
+    if not frames.payments.empty:
+        kinds = (("in", "payments_in", "payments received"),
+                 ("out", "payments_out", "payments made"))  # fmt: skip
+        add("payment", frames.payments, payment_features(frames), "direction", kinds,
+            "payment_date")  # fmt: skip
+    return found
+
+
+def group_scores(
+    group: Group, detector: str, params: ModelParams, fit_before: pd.Timestamp | None = None
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """(raw score, percentile) of every record of the group, higher = more unusual. None when
+    there are too few records to learn from. The percentile is against the records fitted on."""
+    values = group.features.to_numpy(dtype=float)
+    everything = fit_before is None
+    train = values if everything else values[(group.dates < fit_before).to_numpy()]
+    if len(train) < params.min_group_size:
+        return None
+    if detector == "isolation_forest":
+        model = IsolationForest(
+            n_estimators=params.n_estimators,
+            max_samples="auto",
+            contamination=params.contamination,
+            random_state=params.random_state,
+        ).fit(train)
+        raw = -model.score_samples(values)
+        reference = raw if everything else -model.score_samples(train)
+    elif detector == "lof":
+        # a distance: features must share a scale (trees need none)
+        centre, scale = train.mean(axis=0), train.std(axis=0)
+        scale[scale == 0] = 1.0
+        train, scaled = (train - centre) / scale, (values - centre) / scale
+        model = LocalOutlierFactor(n_neighbors=params.lof_neighbors, novelty=not everything)
+        model.fit(train)
+        reference = -model.negative_outlier_factor_
+        raw = reference if everything else -model.score_samples(scaled)
+    else:
+        raise ValueError(f"unknown detector {detector}")
+    if everything:
+        return raw, pd.Series(raw).rank(pct=True).to_numpy() * 100
+    ordered = np.sort(reference)
+    return raw, 100 * np.searchsorted(ordered, raw, side="right") / len(ordered)
+
+
+def anomaly_signals(
+    group: Group, raw: np.ndarray, percentile: np.ndarray, params: ModelParams
+) -> list[Signal]:
+    """Signals for the top `contamination` share of one group."""
+    features = group.features
+    cutoff = 100 * (1 - params.contamination)
     median = features.median()
     spread = (features - median).abs().median().replace(0, np.nan)
     # where most values are equal (e.g. weekend flags), fall back to the standard deviation
@@ -144,8 +211,8 @@ def _score_group(
         unusual = [features.columns[k] for k in top]
         signals.append(
             Signal(
-                entity_type, int(ids.iloc[row]), "ML_ANOMALY", "ml", int(points),
-                "Unusual compared with other " + group_name + ": "
+                group.entity_type, int(group.ids[row]), "ML_ANOMALY", "ml", int(points),
+                "Unusual compared with other " + group.label + ": "
                 + ", ".join(FEATURE_NAMES[name] for name in unusual),
                 {
                     "percentile": round(float(percentile[row]), 1),
@@ -160,31 +227,4 @@ def _score_group(
                 },
             )
         )  # fmt: skip
-    return signals, len(features)
-
-
-def run_model(frames: Frames, params: ModelParams) -> tuple[list[Signal], dict[str, int]]:
-    """ML signals, and how many records each group's model scored (0 if skipped)."""
-    signals: list[Signal] = []
-    scored: dict[str, int] = {}
-    invoices = frames.invoices
-    if not invoices.empty:
-        features = invoice_features(frames)
-        for invoice_type, name in (("sales", "sales invoices"), ("purchase", "purchase invoices")):
-            mask = (invoices["invoice_type"] == invoice_type).to_numpy()
-            found, count = _score_group(
-                "invoice", invoices["id"][mask], features[mask].reset_index(drop=True), params, name
-            )
-            signals += found
-            scored[f"{invoice_type}_invoices"] = count
-    if not frames.payments.empty:
-        payments = frames.payments
-        features = payment_features(frames)
-        for direction, name in (("in", "payments received"), ("out", "payments made")):
-            mask = (payments["direction"] == direction).to_numpy()
-            found, count = _score_group(
-                "payment", payments["id"][mask], features[mask].reset_index(drop=True), params, name
-            )
-            signals += found
-            scored[f"payments_{direction}"] = count
-    return signals, scored
+    return signals

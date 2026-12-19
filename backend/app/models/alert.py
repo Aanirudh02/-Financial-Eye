@@ -9,6 +9,7 @@ from sqlalchemy import (
     LargeBinary,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, deferred, mapped_column
@@ -35,6 +36,10 @@ class DetectionRun(Record):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     params: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # {kind: {"id": ..., "version": ...}} of the ml_models versions the run used
+    model_versions: Mapped[dict] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     records_scored: Mapped[int] = mapped_column(default=0)
     alerts_raised: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None]

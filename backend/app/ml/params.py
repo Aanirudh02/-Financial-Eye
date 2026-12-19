@@ -20,7 +20,8 @@ class RuleParams:
     burst_min_history: int = 8
     # NEW_PARTY_LARGE
     new_party_max_history: int = 2  # fewer than 3 earlier invoices
-    new_party_percentile: float = 95.0
+    new_party_percentile: float = 95.0  # of the earlier invoices of the type
+    new_party_min_reference: int = 20  # with fewer of them, "large" means nothing
     # parties already trading when the data starts are not "new"
     new_party_grace_days: int = 90
     # DISCOUNT_UNUSUAL: discount % far above the party's usual level
@@ -78,40 +79,83 @@ class ModelParams:
     contamination: float = 0.03
     random_state: int = 42
     min_group_size: int = 200
-    min_points: int = 40
-    max_points: int = 70
+    # 36% of its flags were planted problems, but none that no rule had found: a Low reason
+    min_points: int = 25
+    max_points: int = 45
+    lof_neighbors: int = 20  # Local Outlier Factor: evaluation only, it did not help
+
+
+@dataclass(frozen=True)
+class StatParams:
+    """The statistical detector (app/ml/statistical.py). Spreads are on a log scale."""
+
+    threshold: float = 6.0  # robust z
+    min_history: int = 5
+    min_season: int = 2  # records in the same calendar month of earlier years
+    amount_floor: float = 0.15  # smallest spread assumed: ordinary amounts vary by some 15%
+    price_floor: float = 0.04
+
+    @staticmethod
+    def count_noise(typical: float) -> float:
+        """The spread of a count by chance alone: large for small counts."""
+        return max(0.1, 1 / max(typical, 1.0) ** 0.5)
 
 
 @dataclass(frozen=True)
 class DetectionParams:
     rules: RuleParams = field(default_factory=RuleParams)
     model: ModelParams = field(default_factory=ModelParams)
+    stat: StatParams = field(default_factory=StatParams)
+    # learn new model versions from the company's reviews before detecting
+    train: bool = False
+    user_id: int | None = None  # who asked for it
 
     def as_dict(self) -> dict:
         return asdict(self)
 
 
+# What each signal is worth alone, 0 to 100: how often a record carrying it turned out to be a
+# planted problem, measured on the development data (seed 42, months 1-30) and pulled towards the
+# hand-set value used before by the weight of 20 examples, so a rule seen a few times is not
+# trusted blindly: (real + 20 x hand-set) / (seen + 20). See docs/ML_PIPELINE.md, section 4.
+# A company's own reviews move these weights further (app/ml/feedback.py).
 POINTS = {
-    "DUP_INVOICE_EXACT": 85,
-    "DUP_INVOICE_NEAR": 55,
-    "DUP_PAYMENT_REF": 85,
-    "DUP_PAYMENT_NEAR": 60,
-    "AMOUNT_OUTLIER": 60,
-    "FREQ_BURST": 45,
-    "NEW_PARTY_LARGE": 50,
-    "DISCOUNT_UNUSUAL": 45,
-    "PRICE_VARIATION": 45,
-    "NEAR_APPROVAL_LIMIT": 30,  # alone it is common; repeated it is not
-    "NEAR_APPROVAL_LIMIT_REPEATED": 55,
-    "SUPPLIER_PRICE_HIGH": 50,
-    "RELATED_PARTY_TAX_ID": 65,
-    "RELATED_PARTY_CONTACT": 50,
-    "RELATED_PARTY_NAME": 45,
-    "RELATED_PARTY_DECLARED": 30,
-    "BEHAVIOUR_SHIFT": 45,
-    "PAYMENT_BURST": 45,
-    "PURCHASE_UNUSUAL": 45,
+    "DUP_INVOICE_EXACT": 94,
+    "DUP_INVOICE_NEAR": 80,
+    "DUP_PAYMENT_REF": 93,
+    "DUP_PAYMENT_NEAR": 80,
+    "AMOUNT_OUTLIER": 88,
+    "FREQ_BURST": 61,
+    "NEW_PARTY_LARGE": 62,
+    "DISCOUNT_UNUSUAL": 78,
+    "PRICE_VARIATION": 83,
+    "NEAR_APPROVAL_LIMIT": 39,  # alone it is common; repeated it is not
+    "NEAR_APPROVAL_LIMIT_REPEATED": 64,
+    "SUPPLIER_PRICE_HIGH": 90,
+    # the data holds too few related parties to measure each kind: all share the 8 found
+    "RELATED_PARTY_TAX_ID": 75,
+    "RELATED_PARTY_CONTACT": 64,
+    "RELATED_PARTY_NAME": 61,
+    "RELATED_PARTY_DECLARED": 30,  # not planted, so not measured: the hand-set value
+    "BEHAVIOUR_SHIFT": 57,
+    "PAYMENT_BURST": 48,
+    "PURCHASE_UNUSUAL": 79,
+    "STAT_OUTLIER": 94,
 }
+PRIOR_STRENGTH = 20
+
+# One weight per signal code, the unit reviews are counted in. Where a code has several strengths
+# above (or a range, for the model) this is its average, and they all move together.
+STANDARD_WEIGHTS = {
+    **{code: p for code, p in POINTS.items() if not code.startswith(("RELATED_", "NEAR_"))},
+    "NEAR_APPROVAL_LIMIT": 57,
+    "RELATED_PARTY": 68,
+    "ML_ANOMALY": 35,
+}
+
+# Changes whenever a detector, its parameters or the standard weights change; stored with every
+# model version.
+CODE_VERSION = "2026-12-19"
 
 LEVELS = (("high", 75), ("medium", 50), ("low", 25))
 # a model-only flag can never be High: it needs support from at least one rule

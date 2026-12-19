@@ -19,6 +19,7 @@ from app.models.finance import (
     Payment,
     PaymentAllocation,
 )
+from app.models.ml import MODEL_KINDS, MODEL_STATUSES, MlModel
 from app.models.party import Party
 from app.models.system import ImportBatch, User
 
@@ -43,6 +44,9 @@ __all__ = [
     "ImportBatch",
     "Invoice",
     "InvoiceItem",
+    "MODEL_KINDS",
+    "MODEL_STATUSES",
+    "MlModel",
     "Party",
     "Payment",
     "PaymentAllocation",

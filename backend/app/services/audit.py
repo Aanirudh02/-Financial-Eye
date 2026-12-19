@@ -23,6 +23,7 @@ PARTY = "party"
 IMPORT = "import_batch"
 DETECTION_RUN = "detection_run"
 SETTINGS = "company_settings"
+ML_MODEL = "ml_model"
 
 
 def _plain(value: Any) -> Any:

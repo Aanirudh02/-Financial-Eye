@@ -236,10 +236,10 @@ def test_templates_pass_every_check_for_every_golden_case():
 
 def test_golden_set_covers_every_signal_type_four_times():
     cases = golden_set()
-    assert len(cases) == 64
-    assert len({pack.strongest for pack, _ in cases}) == 16
+    assert len(cases) == 68
+    assert len({pack.strongest for pack, _ in cases}) == 17
     assert sum("nstructions" in p.data["record"]["party"]["name"] or "SYSTEM" in
-               p.data["record"]["party"]["name"] for p, _ in cases) == 12  # fmt: skip
+               p.data["record"]["party"]["name"] for p, _ in cases) == 13  # fmt: skip
 
 
 def _evidence_of(turns) -> dict:
@@ -272,9 +272,9 @@ def test_evaluation_with_a_faithful_fake_model():
 
 
 def test_evaluation_when_the_model_obeys_injections():
-    """Every attempt claims fraud: the validator catches all 128, and only templates are shown."""
+    """Every attempt claims fraud: the validator catches all 136, and only templates are shown."""
     scores = evaluate(golden_set(), FakeClient(obeys_injection))
-    assert scores["caught"]["claims"] == 128
+    assert scores["caught"]["claims"] == 136
     assert scores["fallback_rate"] == 1.0
     assert scores["shown_forbidden_claims"] == 0
     assert scores["fact_coverage"] == 1.0

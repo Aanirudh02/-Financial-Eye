@@ -73,7 +73,11 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | POST | `/detection/runs` | W | Start a run; returns 202, or 409 if one is running |
-| GET | `/detection/runs/{id}` | R | Poll status |
+| GET | `/detection/runs/{id}` | R | Poll status; a finished run lists the model versions it used |
+| GET | `/detection/models` | R | Versions with their checks, signal weights, closed cases to learn from |
+| POST | `/detection/models/train` | Admin | A detection run that first learns new versions from closed cases; 202, or 409 if a run is working |
+| POST | `/detection/models/{id}/activate` | Admin | Use a version from the next run on, or go back to an earlier one; 409 if it did worse |
+| POST | `/detection/models/{id}/switch-off` | Admin | Stop using the learned ranking model |
 | GET | `/alerts` | R | `level`, `status`, `entity_type`, `party_id` |
 | GET | `/alerts/{id}` | R | Record, signals, evidence, related records, notes |
 | PATCH | `/alerts/{id}` | W | Change status |

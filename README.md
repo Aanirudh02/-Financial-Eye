@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 8 (risk profiles and new detection patterns) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers (with a profile of how each usually behaves), CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (fifteen rules plus Isolation Forest, per company, including amounts just under an approval limit, prices above other suppliers, related parties, behaviour shifts, payment bursts and unusual purchases), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work, in the Emerald Ledger design with a light and a dark mode. Next: advanced ML (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
+> **Status: Phase 9 (advanced ML: measured scores that learn from reviews) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers (with a profile of how each usually behaves), CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (fifteen rules, a statistical detector and Isolation Forest, per company, with scores that can learn from closed cases, including amounts just under an approval limit, prices above other suppliers, related parties, behaviour shifts, payment bursts and unusual purchases), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work, in the Emerald Ledger design with a light and a dark mode. Next: forecasting (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
 
 ## What the MVP does
 
@@ -70,6 +70,8 @@ The API will not start without `JWT_SECRET` (at least 32 characters). There is n
 
 **Company isolation:** every company-owned row carries `company_id`. The API checks the user's membership of the company named in the `X-Company-Id` header (an unknown company gives 404), filters every query by it, and PostgreSQL row-level security enforces the same rule underneath. That only works if the API connects as a role that does not own the tables: `DATABASE_URL` is that role (`financial_eye_app`), and `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `setup_app_role`. The API logs a warning at startup if `DATABASE_URL` can bypass row-level security.
 
+**Evaluate the scoring:** `python -m scripts.evaluate_models --seed 42` replays 36 generated months without a database (about a minute) and compares the ways to score; add `--detectors` or `--learners` for more comparisons. Seed 1234 and `--window test` are kept for a phase's final figures.
+
 **AI (optional):** set `LLM_API_KEY` in `.env` (a Gemini key; `LLM_MODEL` defaults to `gemini-flash-lite-latest`, `LLM_TIMEOUT_SECONDS` to 90). The key stays on the server. Without it everything works except free-form questions: explanations and reports use standard texts built from the records. With it, the case page's **Explain** button, the **Investigation report** and the **Assistant** page use the model. The model sees only an evidence pack the server builds from the current company's records (no ids, no email addresses), and every text is checked before it is shown: cited records must be in the evidence, every amount, date and count must match it, and nothing may call a record fraud. A text that fails gets one retry, then the standard text. Each user may make 10 AI requests a minute and each company 300 a day (`AI_REQUESTS_PER_MINUTE`, `AI_DAILY_CAP_PER_COMPANY`). The free Gemini tier may use what it is sent, so send it synthetic data only. Score the explanations with `cd backend; .venv\Scripts\python -m scripts.evaluate_ai` (templates), `--live --pause 5` (the model, on a synthetic golden set of 40 alerts), or `--live --company DEMO` (generated data only).
 Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 
@@ -82,7 +84,7 @@ Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd f
 | [Features](docs/FEATURES.md) | MVP, optional and postponed features |
 | [Database schema](docs/DATABASE_SCHEMA.md) | ER diagram and table definitions |
 | [API plan](docs/API_PLAN.md) | REST endpoints |
-| [ML pipeline](docs/ML_PIPELINE.md) | Rules, model, scoring, evaluation |
+| [ML pipeline](docs/ML_PIPELINE.md) | Rules, models, scoring, learning from reviews, evaluation |
 | [Phase roadmap](docs/PHASE_ROADMAP.md) | Three-day schedule |
 | [Free deployment](docs/FREE_DEPLOYMENT.md) | ₹0/month hosting and its limits |
 | [Learning roadmap](docs/LEARNING_ROADMAP.md) | What to study, in build order |

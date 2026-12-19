@@ -43,16 +43,17 @@ def signal(code: str, points: int, source: str = "rule") -> Signal:
     return Signal("invoice", 1, code, source, points, code)
 
 
-def test_score_is_strongest_plus_ten_per_other_signal():
+def test_independent_reasons_add_up():
+    """1 - (1 - p1)(1 - p2)...: more reasons, a higher score, never above 100."""
     assert combine([signal("A", 60)]) == 60
-    assert combine([signal("A", 60), signal("B", 45), signal("C", 45)]) == 80
-    assert combine([signal("A", 85), signal("B", 60), signal("C", 60)]) == 100  # capped
+    assert combine([signal("A", 60), signal("B", 45), signal("C", 45)]) == 88
+    assert combine([signal("A", 97)] * 5) == 100
 
 
 def test_model_only_flag_is_never_high():
     assert combine([signal("ML", 70, "ml")]) == 70
     assert combine([signal("ML", 70, "ml"), signal("ML2", 70, "ml")]) == 74
-    assert combine([signal("ML", 70, "ml"), signal("A", 45)]) == 80  # a rule agrees
+    assert combine([signal("ML", 70, "ml"), signal("A", 45)]) == 84  # a rule agrees
 
 
 def test_levels():
@@ -170,7 +171,7 @@ def test_run_flags_duplicates_and_keeps_review_data(
     alerts = {(a.entity_type, a.entity_id): a for a in db.scalars(select(Alert))}
     invoice_alert = alerts[("invoice", copy["id"])]
     assert ("invoice", first["id"]) not in alerts  # the original is not flagged
-    assert invoice_alert.risk_score == 85 and invoice_alert.risk_level == "high"
+    assert invoice_alert.risk_score == 94 and invoice_alert.risk_level == "high"
     assert ("payment", twice["id"]) in alerts
     signal_row = db.scalar(select(AlertSignal).where(AlertSignal.alert_id == invoice_alert.id))
     assert signal_row.evidence["related"] == [first["ref_code"]]
@@ -342,17 +343,18 @@ def test_a_medium_company_finds_its_planted_patterns(
         assert caught == total, f"{kind}: {caught} of {total}"
 
 
-def test_a_tiny_company_uses_rules_only_and_still_finds_duplicates(
+def test_a_tiny_company_uses_rules_and_statistics_and_still_finds_duplicates(
     client, writer, db: Session, company: Company, tmp_path
 ):
-    """Below the model's minimum group size the model is skipped (the run summary says so);
-    duplicate rules always run. Nothing is borrowed from other companies."""
+    """Below the Isolation Forest's minimum group size it is skipped (the run summary says so);
+    the rules and the statistical detector always run. Nothing is borrowed from other companies."""
     answers = import_generated(client, writer, 42, tmp_path, size="tiny")
     run = DetectionRun(company_id=company.id, status="running", params={})
     db.add(run)
     db.flush()
     summary = detect(db, company.id, run.id, DetectionParams())
     assert set(summary["model_scored"].values()) == {0}
+    assert "ML_ANOMALY" not in summary["signals_by_code"]
     assert summary["records_scored"] < 200
     report = evaluate(db, company.id, answers)
     for kind in ("dup_invoice_exact", "dup_invoice_near", "dup_payment_ref", "dup_payment_near"):

@@ -16,6 +16,7 @@ from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.pagination import like_pattern
+from app.ml.scoring import LEARNED
 from app.models import (
     CLOSED_STATUSES,
     Alert,
@@ -320,7 +321,7 @@ def summaries(db: Session, company_id: int, alerts: list[Alert]) -> list[AlertSu
             outcome=alert.outcome,
             is_active=alert.is_active,
             record=records.get((alert.entity_type, alert.entity_id)),
-            reasons=[_reason(s) for s in signals[alert.id]],
+            reasons=[_reason(s) for s in signals[alert.id] if s.code != LEARNED],
             note_count=notes.get(alert.id, 0),
             assignee=Person(id=alert.assigned_to, email=emails[alert.assigned_to])
             if alert.assigned_to is not None
