@@ -56,7 +56,7 @@
 
 ## Checkpoint (19 December 2026, Phase 7 built, awaiting the user's review)
 
-- Phase 6 was merged into local `main` (merge commit `330d9f7`) on the user's request; `main` is not pushed yet (the user was asked).
+- Phase 6 was merged into `main` (merge commit `330d9f7`) on the user's request and pushed to GitHub on 19 December 2026, with the user's approval.
 - Branch `feature/phase-7` (from `main`): Phase 7 is one commit; nothing merged or pushed. Do not merge until the user has reviewed the app.
 - Done: the whole frontend in the Emerald Ledger design (see the decision "UI as built"), `DELETE /parties/{id}`, the detection fix for payments without a reference, docs.
 - State: 309 backend tests pass, ruff clean, frontend builds. A scripted browser check (19 steps: login, theme, dialogs, pagination, invoices, parties, payments, a case, detection, print, phone menu) passes, and 19 pages were looked at in light, dark and phone size without console errors or sideways overflow.
@@ -64,7 +64,7 @@
 - Next step: the user reviews at http://localhost:5180 (admin@example.com, company DEMO). Then, with approval, merge into `main` and push. After that Phase 8 (risk profiles and new rules), Sonnet 5.5 high.
 - Edit scripts: write files with the Edit tool or Python with explicit `utf-8`; Python heredocs fail with Windows paths (`\U`) and turn `\n` inside strings into real newlines, so use the Edit tool for such text. An empty environment variable is dropped on Windows, so blanking `LLM_API_KEY` for a test server must be done in the process environment from Python, otherwise `.env` is read and the real key is used.
 
-## Where we left off (19 December 2026, Phase 6 merged locally, Phase 7 awaiting review)
+## Where we left off (19 December 2026, Phase 6 merged, Phase 7 awaiting review)
 
 - Phases 1 and 2 are merged into `main` and pushed to GitHub.
 - Phase 3 (detection) is merged into `main` and pushed: nine rules, Isolation Forest, scoring, alert upsert, run endpoints (`/detection/runs`), evaluation script, Detection page with run history; the dashboard and party "open flags" figures now count real alerts. 168 backend tests pass; the frontend builds.
@@ -73,7 +73,7 @@
 - The user approved an enhancement roadmap (multi-company, forecasting, risk profiles, advanced transaction analysis, advanced ML, investigation centre, AI). The plan is in `docs/ENHANCEMENT_PLAN.md`. New order: 4 multi-company, 5 investigation centre, 6 AI, 7 UI design, 8 risk profiles and new rules, 9 advanced ML, 10 forecasting, 11 reports, hardening and deployment.
 - Phase 4 (multi-company foundation) is merged into `main` and pushed (12 December 2026). The development database is migrated to `0003`: all existing data is in company DEMO with totals unchanged, and `admin@example.com` is superuser and DEMO admin. Evaluation on three generated companies: NORTH 165/166, RIVER 60/60, LAMP 6/7 planted records caught.
 - Phase 5 (investigation centre) is merged into `main` and pushed (12 December 2026).
-- Phase 6 (AI) is merged into local `main` (19 December 2026).
+- Phase 6 (AI) is merged into `main` and pushed (19 December 2026).
 - Phase 7 (UI design) is built on `feature/phase-7` and awaits review (see the Checkpoint).
 - Gemini key: in `.env` as `LLM_API_KEY` (never committed). Phase 6 uses `gemini-flash-lite-latest` (1–2 s a call on 12 December 2026); `gemini-flash-latest` took about 55 s for a trivial prompt. The 2.5 models are closed to new users.
 - Parked (11 December 2026): a draft alert service and AI layer written for the old plan is on branch `wip/alerts-ai-draft` (one commit, untested, not for merging). Its Gemini client, citation idea and template explanations were reused (rewritten) in Phase 6, so the branch can be deleted. Branch `phase-4-investigation` holds nothing beyond `main` and can be deleted.
