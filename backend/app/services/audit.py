@@ -19,6 +19,7 @@ from app.models import AuditEvent, User
 ALERT = "alert"
 INVOICE = "invoice"
 PAYMENT = "payment"
+PARTY = "party"
 IMPORT = "import_batch"
 DETECTION_RUN = "detection_run"
 

@@ -13,35 +13,35 @@ const citesOf = (codes: string[]) =>
 </script>
 
 <template>
-  <div class="space-y-3 text-sm">
+  <div class="space-y-3">
     <p
       v-if="result.notice"
-      class="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900 print:hidden"
+      class="notice notice-warn print:hidden"
     >
       {{ result.notice }}
     </p>
     <p class="whitespace-pre-line">{{ result.text.summary }}</p>
-    <ul v-if="result.text.points.length" class="list-disc space-y-1 pl-5">
+    <ul v-if="result.text.points.length" class="list-disc space-y-1.5 pl-5 marker:text-muted">
       <li v-for="(point, index) in result.text.points" :key="index">
         {{ point.text }}
         <span v-for="cite in citesOf(point.cites)" :key="cite.ref_code" class="ml-1 text-xs">
-          <RouterLink :to="recordLink(cite)" class="text-blue-700 underline" :title="cite.ref_code">
+          <RouterLink :to="recordLink(cite)" class="link" :title="cite.ref_code">
             [{{ cite.number }}]
           </RouterLink>
         </span>
       </li>
     </ul>
-    <ul v-if="result.text.caveats.length" class="space-y-0.5 text-slate-600">
+    <ul v-if="result.text.caveats.length" class="space-y-0.5 text-muted">
       <li v-for="(caveat, index) in result.text.caveats" :key="index">{{ caveat }}</li>
     </ul>
-    <ol v-if="result.citations.length" class="space-y-0.5 border-t border-slate-100 pt-2 text-xs">
+    <ol v-if="result.citations.length" class="space-y-0.5 border-t border-line pt-2 text-xs">
       <li v-for="cite in result.citations" :key="cite.ref_code">
         [{{ cite.number }}]
-        <RouterLink :to="recordLink(cite)" class="font-mono underline">{{ cite.ref_code }}</RouterLink>
-        <span class="text-slate-500"> · {{ cite.label }}</span>
+        <RouterLink :to="recordLink(cite)" class="link ref">{{ cite.ref_code }}</RouterLink>
+        <span class="text-muted"> · {{ cite.label }}</span>
       </li>
     </ol>
-    <p class="text-xs text-slate-500">
+    <p class="text-xs text-muted">
       <template v-if="result.source === 'ai'">
         AI text ({{ result.model }}), checked against the records. Check before acting.
       </template>

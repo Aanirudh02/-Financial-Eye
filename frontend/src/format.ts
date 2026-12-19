@@ -1,4 +1,9 @@
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
+const wholeRupees = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 0,
+})
 const compactRupees = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
@@ -10,6 +15,9 @@ const monthName = new Intl.DateTimeFormat('en-IN', { month: 'short', year: '2-di
 
 /** "12500.00" -> "₹12,500.00" */
 export const money = (value: string | number) => rupees.format(Number(value))
+
+/** "12500.40" -> "₹12,500", for headline figures; keep the exact amount one hover away */
+export const moneyWhole = (value: string | number) => wholeRupees.format(Number(value))
 
 /** "1250000.00" -> "₹12.5L", for chart axes and tight spaces */
 export const moneyShort = (value: string | number) => compactRupees.format(Number(value))
@@ -25,6 +33,11 @@ export const day = (value: string | null) => (value ? longDate.format(parseDay(v
 
 /** "2026-03" -> "Mar 26" */
 export const month = (value: string) => monthName.format(parseDay(value))
+
+const dateTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+
+/** "2026-03-01T09:30:00Z" -> "1 Mar 2026, 3:00 pm", in the browser's time zone */
+export const when = (value: string) => dateTime.format(new Date(value))
 
 /** Today as "2026-03-01" in the browser's time zone. */
 export function isoToday(): string {

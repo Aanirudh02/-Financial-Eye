@@ -3,16 +3,21 @@ import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiError, type Page } from '../api/client'
 import { autoMatch, listBankTransactions, type BankTransaction } from '../api/finance'
-import PagerBar from '../components/PagerBar.vue'
+import AppIcon from '../components/AppIcon.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ErrorNote from '../components/ErrorNote.vue'
+import PaginationBar from '../components/PaginationBar.vue'
+import SearchInput from '../components/SearchInput.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import { day, money } from '../format'
 import { useAuthStore } from '../stores/auth'
-
-const PAGE_SIZE = 25
+import { toast } from '../ui/feedback'
 
 const auth = useAuthStore()
 const matched = ref<'' | 'true' | 'false'>('false')
 const search = ref('')
 const page = ref(1)
+const pageSize = ref(25)
 const result = ref<Page<BankTransaction> | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -27,7 +32,7 @@ async function load() {
       matched: matched.value === '' ? undefined : matched.value === 'true',
       q: search.value.trim() || undefined,
       page: page.value,
-      page_size: PAGE_SIZE,
+      page_size: pageSize.value,
     })
     if (id === requestId) result.value = data
   } catch (e) {
@@ -50,20 +55,23 @@ watch(matched, () => {
   page.value = 1
   load()
 })
+watch(pageSize, () => {
+  page.value = 1
+  load()
+})
 watch(page, load, { immediate: true })
 
 const matching = ref(false)
-const matchResult = ref<string | null>(null)
 
 async function runAutoMatch() {
   matching.value = true
-  matchResult.value = null
   error.value = null
   try {
     const outcome = await autoMatch()
-    matchResult.value =
+    toast(
       `Matched ${outcome.matched} ${outcome.matched === 1 ? 'line' : 'lines'}. ` +
-      `${outcome.still_unmatched} still unmatched.`
+        `${outcome.still_unmatched} still unmatched.`,
+    )
     await load()
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : 'Auto-match failed'
@@ -80,108 +88,97 @@ const tabs = [
 </script>
 
 <template>
-  <section class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">Bank statement</h2>
-      <button
-        v-if="auth.canWrite"
-        :disabled="matching"
-        class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-        @click="runAutoMatch"
-      >
+  <section class="space-y-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="page-title">Bank statement</h1>
+        <p class="page-note">
+          Auto-match links a bank line to a recorded payment with the same direction and amount, dated
+          from 2 days before to 5 days after the payment. A matching reference decides between
+          candidates. Lines that could match more than one payment are left for you.
+        </p>
+      </div>
+      <button v-if="auth.canWrite" :disabled="matching" class="btn btn-primary" @click="runAutoMatch">
+        <AppIcon name="link" :size="16" />
         {{ matching ? 'Matching…' : 'Auto-match to payments' }}
       </button>
     </div>
-    <p class="text-sm text-slate-600">
-      Auto-match links a bank line to a recorded payment with the same direction and amount, dated
-      from 2 days before to 5 days after the payment. A matching reference decides between
-      candidates. Lines that could match more than one payment are left for you.
-    </p>
-    <p v-if="matchResult" role="status" class="text-sm text-green-800">{{ matchResult }}</p>
 
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex rounded border border-slate-300 bg-white text-sm" role="tablist">
-        <button
-          v-for="tab in tabs"
-          :key="tab.label"
-          role="tab"
-          :aria-selected="matched === tab.value"
-          class="px-3 py-1.5 first:rounded-l last:rounded-r"
-          :class="matched === tab.value ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'"
-          @click="matched = tab.value"
-        >
-          {{ tab.label }}
-        </button>
+    <ErrorNote v-if="error" :text="error" />
+
+    <div class="card">
+      <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
+        <div class="segmented" role="tablist" aria-label="Matched or not">
+          <button
+            v-for="tab in tabs"
+            :key="tab.label"
+            role="tab"
+            :aria-selected="matched === tab.value"
+            @click="matched = tab.value"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <SearchInput
+          v-model="search"
+          class="max-w-md min-w-56 flex-1"
+          placeholder="Description or reference"
+          label="Search description or reference"
+        />
       </div>
-      <input
-        v-model="search"
-        type="search"
-        placeholder="Description or reference"
-        aria-label="Search description or reference"
-        class="w-64 rounded border border-slate-300 px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+
+      <div class="table-wrap">
+        <table class="table table-hover table-wide">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Reference</th>
+              <th class="num">In</th>
+              <th class="num">Out</th>
+              <th>Payment</th>
+            </tr>
+          </thead>
+          <tbody :class="loading && result ? 'opacity-60' : ''">
+            <tr v-for="line in result?.items ?? []" :key="line.id">
+              <td class="ref text-muted">{{ line.ref_code }}</td>
+              <td class="whitespace-nowrap">{{ day(line.txn_date) }}</td>
+              <td>{{ line.description ?? '—' }}</td>
+              <td class="ref text-ink2">{{ line.external_reference ?? '—' }}</td>
+              <td class="num font-medium">{{ line.direction === 'in' ? money(line.amount) : '' }}</td>
+              <td class="num font-medium">{{ line.direction === 'out' ? money(line.amount) : '' }}</td>
+              <td>
+                <RouterLink
+                  v-if="line.matched_payment"
+                  :to="`/payments/${line.matched_payment.id}`"
+                  class="link ref"
+                >
+                  {{ line.matched_payment.ref_code }}
+                </RouterLink>
+                <span v-else class="text-muted">—</span>
+              </td>
+            </tr>
+            <SkeletonRows v-if="!result && loading" :columns="7" />
+          </tbody>
+        </table>
+      </div>
+      <EmptyState
+        v-if="result && result.items.length === 0"
+        :icon="matched === 'false' && !search ? 'check' : 'bank'"
+        :title="matched === 'false' && !search ? 'No unmatched lines' : 'No bank lines match'"
+        :text="
+          matched === 'false' && !search
+            ? 'Every bank line is matched, or no statement has been imported yet.'
+            : undefined
+        "
+      />
+      <PaginationBar
+        v-if="result && result.total > 0"
+        v-model:page="page"
+        v-model:page-size="pageSize"
+        :total="result.total"
       />
     </div>
-
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table class="w-full text-left text-sm">
-        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-          <tr>
-            <th class="px-4 py-2 font-medium">Line</th>
-            <th class="px-4 py-2 font-medium">Date</th>
-            <th class="px-4 py-2 font-medium">Description</th>
-            <th class="px-4 py-2 font-medium">Reference</th>
-            <th class="px-4 py-2 text-right font-medium">In</th>
-            <th class="px-4 py-2 text-right font-medium">Out</th>
-            <th class="px-4 py-2 font-medium">Payment</th>
-          </tr>
-        </thead>
-        <tbody class="tabular-nums">
-          <tr
-            v-for="line in result?.items ?? []"
-            :key="line.id"
-            class="border-b border-slate-100 last:border-0"
-          >
-            <td class="px-4 py-2 font-mono text-xs">{{ line.ref_code }}</td>
-            <td class="px-4 py-2 whitespace-nowrap">{{ day(line.txn_date) }}</td>
-            <td class="px-4 py-2">{{ line.description ?? '—' }}</td>
-            <td class="px-4 py-2 font-mono text-xs">{{ line.external_reference ?? '—' }}</td>
-            <td class="px-4 py-2 text-right">
-              {{ line.direction === 'in' ? money(line.amount) : '' }}
-            </td>
-            <td class="px-4 py-2 text-right">
-              {{ line.direction === 'out' ? money(line.amount) : '' }}
-            </td>
-            <td class="px-4 py-2 font-mono">
-              <RouterLink
-                v-if="line.matched_payment"
-                :to="`/payments/${line.matched_payment.id}`"
-                class="underline"
-              >
-                {{ line.matched_payment.ref_code }}
-              </RouterLink>
-              <span v-else class="text-slate-400">—</span>
-            </td>
-          </tr>
-          <tr v-if="result && result.items.length === 0">
-            <td colspan="7" class="px-4 py-8 text-center text-slate-500">
-              {{ matched === 'false' && !search ? 'Every bank line is matched.' : 'No bank lines match.' }}
-            </td>
-          </tr>
-          <tr v-if="!result && loading">
-            <td colspan="7" class="px-4 py-8 text-center text-slate-500">Loading…</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <PagerBar
-      v-if="result"
-      v-model="page"
-      :total="result.total"
-      :page-size="PAGE_SIZE"
-      :noun="['line', 'lines']"
-    />
   </section>
 </template>

@@ -2,7 +2,7 @@
 
 ## Current roadmap (approved 11 December 2026)
 
-The MVP (Phases 0–3) and Phase 4 (multi-company) are done. The approved enhancement turns Financial Eye into a multi-company AI financial intelligence and anomaly detection platform. Full technical plan: [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md).
+The MVP (Phases 0–3) and Phases 4–6 (multi-company, investigation centre, AI) are done. The approved enhancement turns Financial Eye into a multi-company AI financial intelligence and anomaly detection platform. Full technical plan: [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md).
 
 | Phase | Name | Hours | Status |
 |---|---|---|---|
@@ -11,15 +11,15 @@ The MVP (Phases 0–3) and Phase 4 (multi-company) are done. The approved enhanc
 | 2 | Invoices, payments, dashboard | — | ✅ Done |
 | 3 | Detection: 9 rules, Isolation Forest, scoring | — | ✅ Done |
 | 4 | Multi-company foundation | 14–18 | ✅ Done (merged 12 December 2026) |
-| 5 | Investigation centre | 8–11 | Next, when the user says so |
-| 6 | AI: explanations, assistant, reports | 12–16 | Planned |
-| 7 | UI design (Emerald Ledger, light and dark) | 10–14 | Planned |
+| 5 | Investigation centre | 8–11 | ✅ Done (merged 12 December 2026) |
+| 6 | AI: explanations, assistant, reports | 12–16 | ✅ Done (merged 19 December 2026) |
+| 7 | UI design (Emerald Ledger, light and dark) | 10–14 | Built, awaiting review |
 | 8 | Risk profiles and advanced transaction analysis | 12–16 | Planned |
 | 9 | Advanced ML (LOF, statistical, feedback, XGBoost, evaluated aggregation) | 20–28 | Planned |
 | 10 | Financial intelligence and forecasting | 10–14 | Planned |
 | 11 | Reports, hardening, deployment | 8–12 | Planned |
 
-Total for Phases 4–11: about 94–129 hours (Phases 5–11 remaining: about 80–111 hours). Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
+Total for Phases 4–11: about 94–129 hours (Phases 8–11 remaining: about 50–70 hours). Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
 
 ---
 

@@ -113,5 +113,7 @@ def load(db: Session, company_id: int) -> Frames:
         payments["payment_date"] = pd.to_datetime(payments["payment_date"])
         payments["amount_paise"] = _paise(payments["amount"])
         payments["amount"] = payments["amount"].astype(float)
+        # pandas loads a missing reference as NaN when other payments have one
+        payments["external_reference"] = payments["external_reference"].fillna("")
         payments["reference_key"] = payments["external_reference"].map(normalize_reference)
     return Frames(invoices=invoices, items=items, payments=payments)

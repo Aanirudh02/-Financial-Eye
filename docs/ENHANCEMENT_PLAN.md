@@ -36,8 +36,8 @@ Audit findings that affect the plan:
 | 0–3 | MVP | Import, money, dashboard, detection | ✅ Done |
 | **4** | Multi-company foundation | Companies, memberships, isolation everywhere | 3 |
 | **5** | Investigation centre | Queue, assignment, outcomes, notes, attachments, audit trail | 4 · ✅ Done |
-| **6** | AI: explanations, assistant, reports | Grounded and validated AI text | 5 · 🟡 Built, awaiting review |
-| **7** | UI design | Emerald Ledger light and dark mode, `‹ ›` pagination, edit dialogs | 6 |
+| **6** | AI: explanations, assistant, reports | Grounded and validated AI text | 5 · ✅ Done |
+| **7** | UI design | Emerald Ledger light and dark mode, `‹ ›` pagination, edit dialogs | 6 · 🟡 Built, awaiting review |
 | **8** | Risk profiles and transaction analysis | Party profiles, six new detection patterns | 5, 7 |
 | **9** | Advanced ML | Evaluation harness, LOF, statistical detector, evaluated aggregation, feedback, XGBoost | 8 |
 | **10** | Financial intelligence and forecasting | Sales, purchase and cash forecasts, actual vs predicted | 8 |
@@ -210,6 +210,8 @@ Frontend:
 ### Phase 7: UI design
 
 As already decided in `CLAUDE.md`: Emerald Ledger with light and dark mode (follows the system, remembered), theme variables in one place, `‹ ›` pagination with rows per page everywhere, edit in dialogs, edit and delete actions on rows (delete means cancel for invoices; parties only without records), spacing, empty and loading states, mobile layout. No new features.
+
+As built: see "UI as built (Phase 7)" in `CLAUDE.md`. The one new endpoint is `DELETE /parties/{id}`, which the row action needs. Payments and bank lines have no edit or delete action, because the API has none.
 
 ### Phase 8: Risk profiles and advanced transaction analysis
 

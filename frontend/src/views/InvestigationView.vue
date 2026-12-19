@@ -12,7 +12,12 @@ import {
 import { ApiError, type Page } from '../api/client'
 import { SIGNAL_NAMES } from '../api/detection'
 import AlertBadges from '../components/AlertBadges.vue'
+import AppIcon from '../components/AppIcon.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ErrorNote from '../components/ErrorNote.vue'
 import PaginationBar from '../components/PaginationBar.vue'
+import SearchInput from '../components/SearchInput.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import { day, money } from '../format'
 
 const route = useRoute()
@@ -147,190 +152,167 @@ const filtered = computed(() =>
 </script>
 
 <template>
-  <section class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">Investigation queue</h2>
-      <RouterLink to="/detection" class="text-sm underline">Detection runs</RouterLink>
-    </div>
-    <p class="max-w-3xl text-sm text-slate-600">
-      Flagged invoices and payments, strongest risk first. Open a case to see why it was flagged,
-      assign it, add notes and evidence, and close it as resolved or a false alarm.
-    </p>
-
-    <form
-      class="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-4"
-      @submit.prevent
-    >
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Show</span>
-        <select v-model="filters.status" class="rounded border border-slate-300 bg-white px-2 py-1.5">
-          <option value="active">Open and in review</option>
-          <option value="open">Open</option>
-          <option value="in_review">In review</option>
-          <option value="resolved">Resolved</option>
-          <option value="false_alarm">False alarms</option>
-          <option value="all">Everything</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Risk</span>
-        <select v-model="filters.level" class="rounded border border-slate-300 bg-white px-2 py-1.5">
-          <option value="">Any</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Assigned to</span>
-        <select
-          v-model="filters.assignee"
-          class="rounded border border-slate-300 bg-white px-2 py-1.5"
-        >
-          <option value="">Anyone</option>
-          <option value="me">Me</option>
-          <option value="none">Nobody (unassigned)</option>
-          <option v-for="person in assignees" :key="person.id" :value="String(person.id)">
-            {{ person.email }}
-          </option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Record</span>
-        <select v-model="filters.type" class="rounded border border-slate-300 bg-white px-2 py-1.5">
-          <option value="">Invoices and payments</option>
-          <option value="invoice">Invoices</option>
-          <option value="payment">Payments</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1 lg:col-span-2">
-        <span class="text-slate-600">Reason</span>
-        <select v-model="filters.code" class="rounded border border-slate-300 bg-white px-2 py-1.5">
-          <option value="">Any reason</option>
-          <option v-for="(name, code) in SIGNAL_NAMES" :key="code" :value="code">{{ name }}</option>
-        </select>
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Record date from</span>
-        <input
-          v-model="filters.date_from"
-          type="date"
-          class="rounded border border-slate-300 px-2 py-1.5"
-        />
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">to</span>
-        <input
-          v-model="filters.date_to"
-          type="date"
-          class="rounded border border-slate-300 px-2 py-1.5"
-        />
-      </label>
-      <label class="flex flex-col gap-1 lg:col-span-2">
-        <span class="text-slate-600">Reference</span>
-        <input
-          v-model="filters.q"
-          type="search"
-          placeholder="SI-000123, PM-000045…"
-          maxlength="64"
-          class="rounded border border-slate-300 px-2 py-1.5"
-        />
-      </label>
-      <label class="flex flex-col gap-1">
-        <span class="text-slate-600">Order by</span>
-        <select v-model="filters.sort" class="rounded border border-slate-300 bg-white px-2 py-1.5">
-          <option value="-risk_score">Risk, highest first</option>
-          <option value="-amount">Amount, largest first</option>
-          <option value="-date">Record date, newest first</option>
-          <option value="date">Record date, oldest first</option>
-        </select>
-      </label>
-      <div class="flex items-end gap-2">
-        <button
-          type="button"
-          class="rounded border px-3 py-1.5"
-          :class="
-            mine ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 hover:bg-slate-50'
-          "
-          :aria-pressed="mine"
-          @click="toggleMine"
-        >
-          Assigned to me
-        </button>
-        <button
-          v-if="filtered"
-          type="button"
-          class="px-2 py-1.5 text-slate-600 underline"
-          @click="clearFilters"
-        >
-          Clear
-        </button>
+  <section class="space-y-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="page-title">Investigation queue</h1>
+        <p class="page-note">
+          Flagged invoices and payments, strongest risk first. Open a case to see why it was flagged,
+          assign it, add notes and evidence, and close it as resolved or a false alarm.
+        </p>
       </div>
-    </form>
-
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table class="w-full text-left text-sm">
-        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-          <tr>
-            <th class="px-4 py-2 font-medium">Risk</th>
-            <th class="px-4 py-2 font-medium">Record</th>
-            <th class="px-4 py-2 font-medium">Party</th>
-            <th class="px-4 py-2 text-right font-medium">Amount</th>
-            <th class="px-4 py-2 font-medium">Main reason</th>
-            <th class="px-4 py-2 font-medium">Status</th>
-            <th class="px-4 py-2 font-medium">Assigned to</th>
-          </tr>
-        </thead>
-        <tbody :class="loading ? 'opacity-60' : ''">
-          <tr
-            v-for="alert in result?.items"
-            :key="alert.id"
-            class="border-b border-slate-100 align-top last:border-0"
-          >
-            <td class="px-4 py-2">
-              <AlertBadges :level="alert.risk_level" :score="alert.risk_score" />
-            </td>
-            <td class="px-4 py-2">
-              <RouterLink :to="`/investigation/${alert.id}`" class="font-mono underline">
-                {{ alert.record?.ref_code ?? `Alert ${alert.id}` }}
-              </RouterLink>
-              <div v-if="alert.record" class="text-xs text-slate-500">
-                {{ alert.record.kind }} · {{ day(alert.record.date) }}
-              </div>
-            </td>
-            <td class="px-4 py-2">{{ alert.record?.party.name ?? '—' }}</td>
-            <td class="px-4 py-2 text-right tabular-nums">
-              {{ alert.record ? money(alert.record.amount) : '—' }}
-            </td>
-            <td class="max-w-xs px-4 py-2">
-              {{ alert.reasons[0]?.message ?? '—' }}
-              <span v-if="alert.reasons.length > 1" class="text-xs text-slate-500">
-                +{{ alert.reasons.length - 1 }} more
-              </span>
-            </td>
-            <td class="px-4 py-2">
-              <AlertBadges :status="alert.status" />
-              <div v-if="!alert.is_active" class="mt-1 text-xs text-slate-500">
-                no longer flagged
-              </div>
-            </td>
-            <td class="px-4 py-2">{{ alert.assignee?.email ?? '—' }}</td>
-          </tr>
-          <tr v-if="result && result.items.length === 0">
-            <td colspan="7" class="px-4 py-8 text-center text-slate-500">
-              {{ filtered ? 'No cases match these filters.' : 'No cases in the queue.' }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <RouterLink to="/detection" class="btn btn-secondary">
+        <AppIcon name="radar" :size="16" /> Detection runs
+      </RouterLink>
     </div>
-    <PaginationBar
-      v-if="result"
-      v-model:page="page"
-      v-model:page-size="filters.page_size"
-      :total="result.total"
-    />
+
+    <ErrorNote v-if="error" :text="error" />
+
+    <div class="card">
+      <form
+        class="grid grid-cols-2 gap-x-3 gap-y-4 border-b border-line px-5 py-4 lg:grid-cols-4 lg:gap-x-4"
+        @submit.prevent
+      >
+        <label class="field">
+          <span class="field-label">Show</span>
+          <select v-model="filters.status" class="input">
+            <option value="active">Open and in review</option>
+            <option value="open">Open</option>
+            <option value="in_review">In review</option>
+            <option value="resolved">Resolved</option>
+            <option value="false_alarm">False alarms</option>
+            <option value="all">Everything</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Risk</span>
+          <select v-model="filters.level" class="input">
+            <option value="">Any</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Assigned to</span>
+          <select v-model="filters.assignee" class="input">
+            <option value="">Anyone</option>
+            <option value="me">Me</option>
+            <option value="none">Nobody (unassigned)</option>
+            <option v-for="person in assignees" :key="person.id" :value="String(person.id)">
+              {{ person.email }}
+            </option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Record</span>
+          <select v-model="filters.type" class="input">
+            <option value="">Invoices and payments</option>
+            <option value="invoice">Invoices</option>
+            <option value="payment">Payments</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Reason</span>
+          <select v-model="filters.code" class="input">
+            <option value="">Any reason</option>
+            <option v-for="(name, code) in SIGNAL_NAMES" :key="code" :value="code">{{ name }}</option>
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">Reference</span>
+          <SearchInput v-model="filters.q" placeholder="SI-000123, PM-000045" label="Reference" />
+        </div>
+        <label class="field">
+          <span class="field-label">Record date from</span>
+          <input v-model="filters.date_from" type="date" class="input" />
+        </label>
+        <label class="field">
+          <span class="field-label">Record date to</span>
+          <input v-model="filters.date_to" type="date" class="input" />
+        </label>
+        <label class="field">
+          <span class="field-label">Order by</span>
+          <select v-model="filters.sort" class="input">
+            <option value="-risk_score">Risk, highest first</option>
+            <option value="-amount">Amount, largest first</option>
+            <option value="-date">Record date, newest first</option>
+            <option value="date">Record date, oldest first</option>
+          </select>
+        </label>
+        <div class="flex flex-wrap items-end gap-2 lg:col-span-3">
+          <button
+            type="button"
+            class="btn"
+            :class="mine ? 'btn-primary' : 'btn-secondary'"
+            :aria-pressed="mine"
+            @click="toggleMine"
+          >
+            Assigned to me
+          </button>
+          <button v-if="filtered" type="button" class="btn btn-ghost" @click="clearFilters">
+            <AppIcon name="close" :size="16" /> Clear filters
+          </button>
+        </div>
+      </form>
+
+      <div class="table-wrap">
+        <table class="table table-hover table-wide">
+          <thead>
+            <tr>
+              <th>Risk</th>
+              <th>Record</th>
+              <th>Party</th>
+              <th class="num">Amount</th>
+              <th>Main reason</th>
+              <th>Status</th>
+              <th>Assigned to</th>
+            </tr>
+          </thead>
+          <tbody :class="loading && result ? 'opacity-60' : ''">
+            <tr v-for="alert in result?.items" :key="alert.id">
+              <td><AlertBadges :level="alert.risk_level" :score="alert.risk_score" /></td>
+              <td>
+                <RouterLink :to="`/investigation/${alert.id}`" class="link ref">
+                  {{ alert.record?.ref_code ?? `Alert ${alert.id}` }}
+                </RouterLink>
+                <div v-if="alert.record" class="text-xs whitespace-nowrap text-muted">
+                  {{ alert.record.kind }} · {{ day(alert.record.date) }}
+                </div>
+              </td>
+              <td>{{ alert.record?.party.name ?? '—' }}</td>
+              <td class="num font-medium">{{ alert.record ? money(alert.record.amount) : '—' }}</td>
+              <td class="max-w-sm min-w-56">
+                {{ alert.reasons[0]?.message ?? '—' }}
+                <span v-if="alert.reasons.length > 1" class="text-xs text-muted">
+                  +{{ alert.reasons.length - 1 }} more
+                </span>
+              </td>
+              <td>
+                <AlertBadges :status="alert.status" />
+                <div v-if="!alert.is_active" class="mt-1 text-xs text-muted">no longer flagged</div>
+              </td>
+              <td>{{ alert.assignee?.email ?? '—' }}</td>
+            </tr>
+            <SkeletonRows v-if="!result && loading" :columns="7" />
+          </tbody>
+        </table>
+      </div>
+      <EmptyState
+        v-if="result && result.items.length === 0"
+        icon="shield"
+        :title="filtered ? 'No cases match these filters' : 'No cases in the queue'"
+        :text="filtered ? undefined : 'Run detection to check the records for anything unusual.'"
+      >
+        <button v-if="filtered" class="btn btn-secondary" @click="clearFilters">Clear filters</button>
+        <RouterLink v-else to="/detection" class="btn btn-primary">Go to detection</RouterLink>
+      </EmptyState>
+      <PaginationBar
+        v-if="result && result.total > 0"
+        v-model:page="page"
+        v-model:page-size="filters.page_size"
+        :total="result.total"
+      />
+    </div>
   </section>
 </template>

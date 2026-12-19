@@ -32,6 +32,7 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 |---|---|---|---|
 | GET, POST | `/parties` | R / W | List (`type`, `q`), create |
 | GET, PATCH | `/parties/{id}` | R / W | Detail, update |
+| DELETE | `/parties/{id}` | W | Only without invoices (cancelled ones count) and payments, else 409; audited as `party.deleted` |
 | GET | `/parties/{id}/summary` | R | Totals, outstanding, history, flags |
 
 ### Invoices

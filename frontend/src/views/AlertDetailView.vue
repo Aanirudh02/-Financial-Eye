@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageSkeleton from '../components/PageSkeleton.vue'
+import AppIcon from '../components/AppIcon.vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
@@ -15,11 +17,12 @@ import {
   type Assignee,
 } from '../api/alerts'
 import { explainAlert, type AiResult } from '../api/ai'
+import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError } from '../api/client'
 import { SIGNAL_NAMES } from '../api/detection'
 import AiText from '../components/AiText.vue'
 import AlertBadges from '../components/AlertBadges.vue'
-import { day, money } from '../format'
+import { day, money, when } from '../format'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -165,45 +168,49 @@ function back() {
   else router.push('/investigation')
 }
 
-const when = (value: string) =>
-  new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  )
 const size = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`
 
-/** Evidence as readable lines; the related references are shown as links below. */
-function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
-  return Object.entries(evidence)
-    .filter(([key]) => key !== 'related')
-    .map(([key, value]) => [
-      key.replaceAll('_', ' '),
-      Array.isArray(value)
-        ? value.join(', ')
-        : typeof value === 'object' && value !== null
-          ? JSON.stringify(value)
-          : String(value),
-    ])
+const words = (key: string) => key.replaceAll('_', ' ').replace(/\b(\d+)d\b/, 'in $1 days')
+
+/** One evidence value as text. The model's entries come as {value, group_median}. */
+function evidenceText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(evidenceText).join(', ')
+  if (typeof value !== 'object' || value === null) return String(value)
+  const entry = value as Record<string, unknown>
+  if ('value' in entry && 'group_median' in entry)
+    return `${entry.value} (usually ${entry.group_median})`
+  return Object.entries(entry)
+    .map(([key, inner]) => `${words(key)}: ${evidenceText(inner)}`)
+    .join('\n')
 }
+
+/** Evidence as readable lines; the related references are shown as links below. */
+const evidenceLines = (evidence: Record<string, unknown>): [string, string][] =>
+  Object.entries(evidence)
+    .filter(([key]) => key !== 'related')
+    .map(([key, value]) => [words(key), evidenceText(value)])
 </script>
 
 <template>
-  <section class="space-y-4">
-    <button class="text-sm text-slate-600 underline" @click="back">← Investigation queue</button>
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+  <section class="space-y-5">
+    <button class="back-link" @click="back">
+      <AppIcon name="back" :size="16" /> Investigation queue
+    </button>
+    <ErrorNote v-if="error" :text="error" />
 
     <template v-if="alert">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 class="text-lg font-medium">
+          <h1 class="page-title">
             Case {{ alert.id }}
-            <span v-if="alert.record" class="font-mono text-slate-600">
-              · {{ alert.record.ref_code }}
+            <span v-if="alert.record" class="font-mono text-xl font-medium text-muted">
+              {{ alert.record.ref_code }}
             </span>
-          </h2>
-          <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          </h1>
+          <p class="mt-2 flex flex-wrap items-center gap-2 text-muted">
             <AlertBadges :level="alert.risk_level" :score="alert.risk_score" :status="alert.status" />
-            <span v-if="alert.outcome" class="font-medium text-slate-800">
+            <span v-if="alert.outcome" class="font-medium text-ink2">
               {{ OUTCOME_NAMES[alert.outcome] }}
             </span>
             <span v-if="!alert.is_active">
@@ -211,87 +218,239 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
             </span>
           </p>
         </div>
+        <RouterLink :to="`/investigation/${alert.id}/report`" class="btn btn-secondary">
+          <AppIcon name="file" :size="16" /> Investigation report
+        </RouterLink>
       </div>
 
-      <div class="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <div class="min-w-0 space-y-4">
         <!-- the record -->
-        <div class="rounded-lg border border-slate-200 bg-white p-6">
-          <h3 class="font-medium">Flagged record</h3>
-          <dl v-if="alert.record" class="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+        <div class="card p-5">
+          <h2 class="card-title">Flagged record</h2>
+          <dl v-if="alert.record" class="facts mt-4 grid grid-cols-2 gap-5 sm:grid-cols-3">
             <div>
-              <dt class="text-slate-500">Record</dt>
+              <dt class="text-muted">Record</dt>
               <dd>
-                <RouterLink :to="recordLink!" class="font-mono underline">
+                <RouterLink :to="recordLink!" class="link ref">
                   {{ alert.record.ref_code }}
                 </RouterLink>
               </dd>
-              <dd class="text-slate-500 capitalize">{{ alert.record.kind }}</dd>
+              <dd class="text-muted capitalize">{{ alert.record.kind }}</dd>
             </div>
             <div>
-              <dt class="text-slate-500">
+              <dt class="text-muted">
                 {{ alert.record.party.party_type === 'customer' ? 'Customer' : 'Supplier' }}
               </dt>
               <dd>
-                <RouterLink :to="`/parties/${alert.record.party.id}`" class="underline">
+                <RouterLink :to="`/parties/${alert.record.party.id}`" class="link">
                   {{ alert.record.party.name }}
                 </RouterLink>
               </dd>
-              <dd class="font-mono text-xs text-slate-500">{{ alert.record.party.code }}</dd>
+              <dd class="font-mono text-xs text-muted">{{ alert.record.party.code }}</dd>
             </div>
             <div>
-              <dt class="text-slate-500">Amount</dt>
-              <dd class="font-medium tabular-nums">{{ money(alert.record.amount) }}</dd>
+              <dt class="text-muted">Amount</dt>
+              <dd class="text-lg font-semibold tabular-nums">{{ money(alert.record.amount) }}</dd>
             </div>
             <div>
-              <dt class="text-slate-500">Date</dt>
+              <dt class="text-muted">Date</dt>
               <dd>{{ day(alert.record.date) }}</dd>
             </div>
             <div>
-              <dt class="text-slate-500">
+              <dt class="text-muted">
                 {{ alert.record.entity_type === 'invoice' ? 'Invoice number' : 'Reference' }}
               </dt>
               <dd>{{ alert.record.number ?? '—' }}</dd>
             </div>
             <div>
-              <dt class="text-slate-500">
+              <dt class="text-muted">
                 {{ alert.record.entity_type === 'invoice' ? 'Payment status' : 'Method' }}
               </dt>
               <dd class="capitalize">{{ alert.record.detail }}</dd>
             </div>
           </dl>
-          <p v-else class="mt-2 text-sm text-slate-500">The flagged record no longer exists.</p>
-          <p class="mt-4 text-xs text-slate-500">
+          <p v-else class="mt-2 text-muted">The flagged record no longer exists.</p>
+          <p class="mt-4 text-xs text-muted">
             Flagged by detection run #{{ alert.last_run_id }}. The score sets the order of review;
             it is not the chance that something is fraud.
           </p>
         </div>
 
+      <!-- why it was flagged -->
+      <div class="card p-5">
+        <h2 class="card-title">Why it was flagged</h2>
+        <ul class="mt-1 divide-y divide-line">
+          <li v-for="signal in alert.signals" :key="signal.code" class="py-3">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <span class="font-medium">{{ SIGNAL_NAMES[signal.code] ?? signal.code }}</span>
+              <span class="text-xs text-muted">
+                <span class="font-mono">{{ signal.code }}</span> ·
+                {{ signal.source === 'ml' ? 'model' : 'rule' }} · {{ signal.points }} points
+              </span>
+            </div>
+            <p class="mt-1 text-ink2">{{ signal.message }}</p>
+            <dl
+              v-if="evidenceLines(signal.evidence).length"
+              class="mt-2 grid gap-x-4 gap-y-1 rounded-lg bg-subtle px-3 py-2 text-xs text-muted sm:grid-cols-[max-content_1fr]"
+            >
+              <template v-for="[key, value] in evidenceLines(signal.evidence)" :key="key">
+                <dt class="first-letter:uppercase">{{ key }}</dt>
+                <dd class="break-words whitespace-pre-line text-ink2 tabular-nums">{{ value }}</dd>
+              </template>
+            </dl>
+          </li>
+        </ul>
+      </div>
+
+      <!-- explanation -->
+      <div class="card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="card-title">Explanation</h2>
+          <div class="flex flex-wrap items-center gap-3">
+            <button
+              :disabled="explaining"
+              class="btn btn-secondary"
+              @click="explain(explanation !== null)"
+            >
+              <AppIcon name="spark" :size="16" />
+              {{ explaining ? 'Writing…' : explanation ? 'Write again' : 'Explain' }}
+            </button>
+          </div>
+        </div>
+        <ErrorNote v-if="explainError" :text="explainError" />
+        <p v-if="explaining" class="mt-3 text-muted">
+          Asking the AI; this can take up to a minute.
+        </p>
+        <AiText v-else-if="explanation" :result="explanation" class="mt-3" />
+        <p v-else class="mt-2 text-muted">
+          Why the record was flagged and what to check, in plain words.
+        </p>
+      </div>
+
+      <div v-if="alert.related.length" class="card p-5">
+        <h2 class="card-title">Related records</h2>
+        <div class="table-wrap mt-3"><table class="table table-flush">
+          <thead>
+            <tr>
+              <th>Record</th>
+              <th>Party</th>
+              <th>Date</th>
+              <th>Number</th>
+              <th class="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="record in alert.related" :key="record.ref_code">
+              <td>
+                <RouterLink
+                  :to="`/${record.entity_type === 'invoice' ? 'invoices' : 'payments'}/${record.id}`"
+                  class="link ref"
+                >
+                  {{ record.ref_code }}
+                </RouterLink>
+              </td>
+              <td>{{ record.party.name }}</td>
+              <td>{{ day(record.date) }}</td>
+              <td>{{ record.number ?? '—' }}</td>
+              <td class="num">{{ money(record.amount) }}</td>
+            </tr>
+          </tbody>
+        </table></div>
+      </div>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <!-- notes -->
+        <div class="card p-5">
+          <h2 class="card-title">Notes</h2>
+          <p v-if="alert.notes.length === 0" class="mt-2 text-muted">No notes yet.</p>
+          <ul v-else class="mt-3 space-y-3">
+            <li v-for="note in alert.notes" :key="note.id">
+              <p class="whitespace-pre-wrap">{{ note.note }}</p>
+              <p class="text-xs text-muted">{{ note.author }} · {{ when(note.created_at) }}</p>
+            </li>
+          </ul>
+          <form v-if="alert.can_edit" class="mt-4 space-y-2" @submit.prevent="saveNote">
+            <label class="field">
+              <span class="field-label">Add a note</span>
+              <textarea
+                v-model="noteText"
+                rows="3"
+                maxlength="2000"
+                class="input"
+              />
+            </label>
+            <button
+              :disabled="busy || !noteText.trim()"
+              class="btn btn-secondary"
+            >
+              Save note
+            </button>
+          </form>
+        </div>
+
+        <!-- attachments -->
+        <div class="card p-5">
+          <h2 class="card-title">Attachments</h2>
+          <p v-if="alert.attachments.length === 0" class="mt-2 text-muted">No files yet.</p>
+          <ul v-else class="mt-3 space-y-2">
+            <li
+              v-for="file in alert.attachments"
+              :key="file.id"
+              class="flex flex-wrap items-baseline justify-between gap-2"
+            >
+              <button class="link" :disabled="busy" @click="download(file.id)">
+                {{ file.file_name }}
+              </button>
+              <span class="text-xs text-muted">
+                {{ size(file.size_bytes) }} · {{ file.uploaded_by }} · {{ when(file.created_at) }}
+              </span>
+            </li>
+          </ul>
+          <label
+            v-if="alert.can_edit"
+            class="mt-4 flex cursor-pointer flex-col items-center gap-1 rounded-xl border border-dashed border-line-strong px-4 py-6 text-center transition-colors focus-within:border-brand hover:bg-subtle"
+          >
+            <AppIcon name="upload" :size="22" class="text-link" />
+            <span class="font-medium">Attach a file</span>
+            <span class="text-xs text-muted">PDF, PNG, JPEG or CSV, up to 5 MB</span>
+            <input
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.csv"
+              aria-label="Attach a file"
+              :disabled="busy"
+              class="sr-only"
+              @change="upload"
+            />
+          </label>
+        </div>
+      </div>
+        </div>
+
+        <div class="min-w-0 space-y-4">
         <!-- who and what next -->
-        <div class="space-y-3 rounded-lg border border-slate-200 bg-white p-6 text-sm">
-          <h3 class="font-medium">Review</h3>
+        <div class="card space-y-3 p-5">
+          <h2 class="card-title">Review</h2>
           <dl class="space-y-1">
             <div class="flex justify-between gap-2">
-              <dt class="text-slate-500">Assigned to</dt>
+              <dt class="text-muted">Assigned to</dt>
               <dd>{{ alert.assignee?.email ?? 'Nobody' }}</dd>
             </div>
             <div v-if="alert.assigned_at" class="flex justify-between gap-2">
-              <dt class="text-slate-500">Since</dt>
+              <dt class="text-muted">Since</dt>
               <dd>{{ when(alert.assigned_at) }}</dd>
             </div>
             <div v-if="alert.closed_at" class="flex justify-between gap-2">
-              <dt class="text-slate-500">Closed</dt>
+              <dt class="text-muted">Closed</dt>
               <dd>{{ when(alert.closed_at) }}</dd>
             </div>
           </dl>
 
           <template v-if="alert.can_edit">
-            <div v-if="!closed" class="space-y-2 border-t border-slate-100 pt-3">
-              <label class="flex flex-col gap-1">
-                <span class="text-slate-600">Assign</span>
-                <select
-                  v-model="assignTo"
-                  class="rounded border border-slate-300 bg-white px-2 py-1.5"
-                >
+            <div v-if="!closed" class="space-y-2 border-t border-line pt-3">
+              <label class="field">
+                <span class="field-label">Assign</span>
+                <select v-model="assignTo" class="input">
                   <option value="">Nobody</option>
                   <option v-for="person in assignees" :key="person.id" :value="String(person.id)">
                     {{ person.email }}
@@ -301,7 +460,7 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
               <div class="flex flex-wrap gap-2">
                 <button
                   :disabled="busy || assignTo === (alert.assignee ? String(alert.assignee.id) : '')"
-                  class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+                  class="btn btn-secondary"
                   @click="assign"
                 >
                   Save assignee
@@ -309,7 +468,7 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
                 <button
                   v-if="alert.assignee?.id !== auth.user?.id"
                   :disabled="busy"
-                  class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+                  class="btn btn-secondary"
                   @click="assignToMe"
                 >
                   Assign to me
@@ -319,7 +478,7 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
                 <button
                   v-if="alert.status === 'open'"
                   :disabled="busy"
-                  class="rounded bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+                  class="btn btn-primary"
                   @click="startReview"
                 >
                   Start review
@@ -327,42 +486,41 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
                 <button
                   v-else
                   :disabled="busy"
-                  class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+                  class="btn btn-secondary"
                   @click="backToQueue"
                 >
                   Return to open
                 </button>
               </div>
             </div>
-            <div v-else class="border-t border-slate-100 pt-3">
+            <div v-else class="border-t border-line pt-3">
               <button
                 :disabled="busy"
-                class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
+                class="btn btn-secondary"
                 @click="reopen"
               >
                 Reopen for review
               </button>
             </div>
           </template>
-          <p v-else class="border-t border-slate-100 pt-3 text-slate-500">
+          <p v-else class="border-t border-line pt-3 text-muted">
             You can read this case but not change it.
           </p>
         </div>
-      </div>
 
       <!-- close the case -->
       <div
         v-if="alert.can_edit && !closed"
-        class="grid gap-4 rounded-lg border border-slate-200 bg-white p-6 text-sm md:grid-cols-2"
+        class="card divide-y divide-line p-5"
       >
-        <form class="space-y-2" @submit.prevent="resolve">
-          <h3 class="font-medium">Resolve: something was wrong</h3>
-          <label class="flex flex-col gap-1">
-            <span class="text-slate-600">What was it?</span>
+        <form class="space-y-3 pb-5" @submit.prevent="resolve">
+          <h2 class="card-title">Something was wrong</h2>
+          <label class="field">
+            <span class="field-label">What was it?</span>
             <select
               v-model="outcome"
               required
-              class="rounded border border-slate-300 bg-white px-2 py-1.5"
+              class="input"
             >
               <option value="" disabled>Choose an outcome</option>
               <option v-for="(name, key) in OUTCOME_NAMES" :key="key" :value="key">
@@ -370,204 +528,59 @@ function evidenceLines(evidence: Record<string, unknown>): [string, string][] {
               </option>
             </select>
           </label>
-          <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Note (optional)</span>
+          <label class="field">
+            <span class="field-label">Note <span class="optional">(optional)</span></span>
             <textarea
               v-model="resolveNote"
               rows="2"
               maxlength="2000"
-              class="rounded border border-slate-300 px-2 py-1.5"
+              class="input"
             />
           </label>
-          <button
-            :disabled="busy || !outcome"
-            class="rounded bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-          >
+          <button :disabled="busy || !outcome" class="btn btn-primary">
             Resolve case
           </button>
         </form>
-        <form class="space-y-2" @submit.prevent="markFalseAlarm">
-          <h3 class="font-medium">False alarm: nothing wrong</h3>
-          <label class="flex flex-col gap-1">
-            <span class="text-slate-600">Why is this fine? (required)</span>
+        <form class="space-y-3 pt-5" @submit.prevent="markFalseAlarm">
+          <h2 class="card-title">Nothing was wrong</h2>
+          <label class="field">
+            <span class="field-label">Why is this fine?</span>
             <textarea
               v-model="falseAlarmReason"
               rows="3"
               required
               maxlength="2000"
-              class="rounded border border-slate-300 px-2 py-1.5"
+              class="input"
             />
           </label>
           <button
             :disabled="busy || !falseAlarmReason.trim()"
-            class="rounded border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-40"
+            class="btn btn-secondary"
           >
             Mark as false alarm
           </button>
         </form>
       </div>
 
-      <!-- explanation -->
-      <div class="rounded-lg border border-slate-200 bg-white p-6">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-medium">Explanation</h3>
-          <div class="flex flex-wrap items-center gap-3 text-sm">
-            <button
-              :disabled="explaining"
-              class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
-              @click="explain(explanation !== null)"
-            >
-              {{ explaining ? 'Writing…' : explanation ? 'Write again' : 'Explain' }}
-            </button>
-            <RouterLink :to="`/investigation/${alert.id}/report`" class="underline">
-              Investigation report
-            </RouterLink>
-          </div>
-        </div>
-        <p v-if="explainError" role="alert" class="mt-2 text-sm text-red-700">{{ explainError }}</p>
-        <p v-if="explaining" class="mt-3 text-sm text-slate-500">
-          Asking the AI; this can take up to a minute.
-        </p>
-        <AiText v-else-if="explanation" :result="explanation" class="mt-3" />
-        <p v-else class="mt-2 text-sm text-slate-500">
-          Why the record was flagged and what to check, in plain words.
-        </p>
-      </div>
-
-      <!-- why it was flagged -->
-      <div class="rounded-lg border border-slate-200 bg-white p-6">
-        <h3 class="font-medium">Why it was flagged</h3>
-        <ul class="mt-3 divide-y divide-slate-100 text-sm">
-          <li v-for="signal in alert.signals" :key="signal.code" class="py-3">
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <span class="font-medium">{{ SIGNAL_NAMES[signal.code] ?? signal.code }}</span>
-              <span class="text-xs text-slate-500">
-                <span class="font-mono">{{ signal.code }}</span> ·
-                {{ signal.source === 'ml' ? 'model' : 'rule' }} · {{ signal.points }} points
-              </span>
-            </div>
-            <p class="mt-1 text-slate-700">{{ signal.message }}</p>
-            <dl
-              v-if="evidenceLines(signal.evidence).length"
-              class="mt-2 grid gap-x-4 gap-y-0.5 text-xs text-slate-600 sm:grid-cols-[max-content_1fr]"
-            >
-              <template v-for="[key, value] in evidenceLines(signal.evidence)" :key="key">
-                <dt class="capitalize text-slate-500">{{ key }}</dt>
-                <dd class="tabular-nums">{{ value }}</dd>
-              </template>
-            </dl>
-          </li>
-        </ul>
-      </div>
-
-      <div v-if="alert.related.length" class="rounded-lg border border-slate-200 bg-white p-6">
-        <h3 class="font-medium">Related records</h3>
-        <table class="mt-3 w-full text-left text-sm">
-          <thead class="text-slate-600">
-            <tr>
-              <th class="py-1 font-medium">Record</th>
-              <th class="py-1 font-medium">Party</th>
-              <th class="py-1 font-medium">Date</th>
-              <th class="py-1 font-medium">Number</th>
-              <th class="py-1 text-right font-medium">Amount</th>
-            </tr>
-          </thead>
-          <tbody class="tabular-nums">
-            <tr v-for="record in alert.related" :key="record.ref_code">
-              <td class="py-1 font-mono">
-                <RouterLink
-                  :to="`/${record.entity_type === 'invoice' ? 'invoices' : 'payments'}/${record.id}`"
-                  class="underline"
-                >
-                  {{ record.ref_code }}
-                </RouterLink>
-              </td>
-              <td class="py-1">{{ record.party.name }}</td>
-              <td class="py-1">{{ day(record.date) }}</td>
-              <td class="py-1">{{ record.number ?? '—' }}</td>
-              <td class="py-1 text-right">{{ money(record.amount) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="grid gap-4 lg:grid-cols-2">
-        <!-- notes -->
-        <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm">
-          <h3 class="font-medium">Notes</h3>
-          <p v-if="alert.notes.length === 0" class="mt-2 text-slate-500">No notes yet.</p>
-          <ul v-else class="mt-3 space-y-3">
-            <li v-for="note in alert.notes" :key="note.id">
-              <p class="whitespace-pre-wrap">{{ note.note }}</p>
-              <p class="text-xs text-slate-500">{{ note.author }} · {{ when(note.created_at) }}</p>
-            </li>
-          </ul>
-          <form v-if="alert.can_edit" class="mt-4 space-y-2" @submit.prevent="saveNote">
-            <label class="flex flex-col gap-1">
-              <span class="text-slate-600">Add a note</span>
-              <textarea
-                v-model="noteText"
-                rows="3"
-                maxlength="2000"
-                class="rounded border border-slate-300 px-2 py-1.5"
-              />
-            </label>
-            <button
-              :disabled="busy || !noteText.trim()"
-              class="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50 disabled:opacity-40"
-            >
-              Save note
-            </button>
-          </form>
-        </div>
-
-        <!-- attachments -->
-        <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm">
-          <h3 class="font-medium">Attachments</h3>
-          <p v-if="alert.attachments.length === 0" class="mt-2 text-slate-500">None.</p>
-          <ul v-else class="mt-3 space-y-2">
-            <li
-              v-for="file in alert.attachments"
-              :key="file.id"
-              class="flex flex-wrap items-baseline justify-between gap-2"
-            >
-              <button class="underline" :disabled="busy" @click="download(file.id)">
-                {{ file.file_name }}
-              </button>
-              <span class="text-xs text-slate-500">
-                {{ size(file.size_bytes) }} · {{ file.uploaded_by }} · {{ when(file.created_at) }}
-              </span>
-            </li>
-          </ul>
-          <label v-if="alert.can_edit" class="mt-4 flex flex-col gap-1">
-            <span class="text-slate-600">Attach a file</span>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.csv"
-              :disabled="busy"
-              class="text-sm"
-              @change="upload"
-            />
-            <span class="text-xs text-slate-500">PDF, PNG, JPEG or CSV, up to 5 MB.</span>
-          </label>
-        </div>
-      </div>
-
       <!-- history -->
-      <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm">
-        <h3 class="font-medium">History</h3>
-        <p v-if="alert.history.length === 0" class="mt-2 text-slate-500">
+      <div class="card p-5">
+        <h2 class="card-title">History</h2>
+        <p v-if="alert.history.length === 0" class="mt-2 text-muted">
           Nothing has happened to this case yet.
         </p>
-        <ol v-else class="mt-3 space-y-2 border-l border-slate-200 pl-4">
-          <li v-for="event in alert.history" :key="event.id">
+        <ol v-else class="mt-4 space-y-4 border-l border-line pl-5">
+          <li v-for="event in alert.history" :key="event.id" class="relative">
+            <span class="absolute top-1.5 -left-[1.5625rem] size-2.5 rounded-full border-2 border-surface bg-brand" />
             <p>{{ event.summary }}</p>
-            <p class="text-xs text-slate-500">
+            <p class="text-xs text-muted">
               {{ event.user ?? 'System' }} · {{ when(event.at) }}
             </p>
           </li>
         </ol>
       </div>
+        </div>
+      </div>
     </template>
+    <PageSkeleton v-else-if="!error" />
   </section>
 </template>

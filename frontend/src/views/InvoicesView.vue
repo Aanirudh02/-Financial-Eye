@@ -4,16 +4,25 @@ import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from 'vue-rout
 import { ApiError, type Page } from '../api/client'
 import {
   listInvoices,
+  type InvoiceSaved,
   type InvoiceStatus,
   type InvoiceSummary,
   type InvoiceType,
 } from '../api/finance'
+import AppIcon from '../components/AppIcon.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ErrorNote from '../components/ErrorNote.vue'
+import InvoiceEditDialog from '../components/InvoiceEditDialog.vue'
 import InvoiceStatusBadge from '../components/InvoiceStatusBadge.vue'
-import PagerBar from '../components/PagerBar.vue'
+import PaginationBar from '../components/PaginationBar.vue'
+import SearchInput from '../components/SearchInput.vue'
+import SkeletonRows from '../components/SkeletonRows.vue'
 import { day, money } from '../format'
 import { useAuthStore } from '../stores/auth'
+import { toast } from '../ui/feedback'
+import { canCancel, confirmCancel, keepWarnings } from '../ui/invoices'
 
-const PAGE_SIZE = 25
+const PAGE_SIZES = [10, 25, 50, 100]
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -35,6 +44,7 @@ const filters = computed(() => ({
   date_to: text('date_to') || undefined,
   sort: text('sort') || undefined,
   page: Number(text('page')) || 1,
+  page_size: PAGE_SIZES.includes(Number(text('page_size'))) ? Number(text('page_size')) : 25,
 }))
 
 function setFilter(changes: LocationQueryRaw) {
@@ -65,7 +75,7 @@ async function load() {
     // 'open' is shorthand for unpaid or part paid (what receivables and payables count)
     const statuses: InvoiceStatus[] | undefined =
       status === 'open' ? ['unpaid', 'partial'] : status ? [status as InvoiceStatus] : undefined
-    const data = await listInvoices({ ...rest, status: statuses, page_size: PAGE_SIZE })
+    const data = await listInvoices({ ...rest, status: statuses })
     if (id === requestId) result.value = data
   } catch (e) {
     if (id === requestId) error.value = e instanceof ApiError ? e.message : 'Could not load invoices'
@@ -78,6 +88,11 @@ watch(filters, load, { immediate: true, deep: true })
 const page = computed({
   get: () => filters.value.page,
   set: (value: number) => setFilter({ page: String(value) }),
+})
+
+const pageSize = computed({
+  get: () => filters.value.page_size,
+  set: (value: number) => setFilter({ page_size: value === 25 ? '' : String(value) }),
 })
 
 const title = computed(() =>
@@ -110,172 +125,204 @@ const sorts: { label: string; value: string }[] = [
 ]
 
 const hasFilters = computed(() =>
-  Object.keys(route.query).some((key) => !['page', 'sort', 'type'].includes(key)),
+  Object.keys(route.query).some((key) => !['page', 'page_size', 'sort', 'type'].includes(key)),
 )
 
-const control =
-  'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none'
+function clearFilters() {
+  search.value = ''
+  clearTimeout(searchTimer)
+  router.replace({ query: filters.value.type ? { type: filters.value.type } : {} })
+}
+
+const editing = ref<InvoiceSummary | null>(null)
+async function edited({ invoice, warnings }: InvoiceSaved) {
+  editing.value = null
+  toast(`${invoice.ref_code} is saved.`)
+  if (warnings.length === 0) return load()
+  keepWarnings(warnings) // they are shown on the invoice's page
+  await router.push(`/invoices/${invoice.id}`)
+}
+const cancelHint = (invoice: InvoiceSummary) =>
+  canCancel(invoice)
+    ? 'Cancel the invoice'
+    : invoice.status === 'cancelled'
+      ? 'Already cancelled'
+      : 'Payments are allocated, so it cannot be cancelled'
 </script>
 
 <template>
-  <section class="space-y-4">
+  <section class="space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">{{ title }}</h2>
-      <div v-if="auth.canWrite" class="flex gap-2">
-        <RouterLink
-          :to="{ name: 'invoice-new', query: { type: 'sales' } }"
-          class="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700"
-        >
-          New sales invoice
+      <h1 class="page-title">{{ title }}</h1>
+      <div v-if="auth.canWrite" class="flex flex-wrap gap-2">
+        <RouterLink :to="{ name: 'invoice-new', query: { type: 'purchase' } }" class="btn btn-secondary">
+          <AppIcon name="plus" :size="16" /> Purchase invoice
         </RouterLink>
-        <RouterLink
-          :to="{ name: 'invoice-new', query: { type: 'purchase' } }"
-          class="rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50"
-        >
-          New purchase invoice
+        <RouterLink :to="{ name: 'invoice-new', query: { type: 'sales' } }" class="btn btn-primary">
+          <AppIcon name="plus" :size="16" /> Sales invoice
         </RouterLink>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3">
-      <div class="flex rounded border border-slate-300 bg-white text-sm" role="tablist">
-        <button
-          v-for="tab in typeTabs"
-          :key="tab.label"
-          role="tab"
-          :aria-selected="(filters.type ?? '') === tab.value"
-          class="px-3 py-1.5 first:rounded-l last:rounded-r"
-          :class="(filters.type ?? '') === tab.value ? 'bg-slate-900 text-white' : 'hover:bg-slate-50'"
-          @click="setFilter({ type: tab.value })"
+    <ErrorNote v-if="error" :text="error" />
+
+    <div class="card">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-4">
+        <div class="segmented" role="tablist" aria-label="Type">
+          <button
+            v-for="tab in typeTabs"
+            :key="tab.label"
+            role="tab"
+            :aria-selected="(filters.type ?? '') === tab.value"
+            @click="setFilter({ type: tab.value })"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <SearchInput
+          v-model="search"
+          class="min-w-56 flex-1"
+          placeholder="Invoice number, SI- or PI- code"
+          label="Search invoice number or reference"
+        />
+        <select
+          :value="filters.status ?? ''"
+          aria-label="Status"
+          class="input input-auto"
+          @change="setFilter({ status: ($event.target as HTMLSelectElement).value })"
         >
-          {{ tab.label }}
+          <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
+        </select>
+        <select
+          :value="filters.sort ?? ''"
+          aria-label="Sort"
+          class="input input-auto"
+          @change="setFilter({ sort: ($event.target as HTMLSelectElement).value })"
+        >
+          <option v-for="s in sorts" :key="s.value" :value="s.value">{{ s.label }}</option>
+        </select>
+        <div class="flex items-center gap-2 text-muted">
+          <input
+            type="date"
+            :value="filters.date_from ?? ''"
+            aria-label="From date"
+            title="From date"
+            class="input input-auto"
+            @change="setFilter({ date_from: ($event.target as HTMLInputElement).value })"
+          />
+          to
+          <input
+            type="date"
+            :value="filters.date_to ?? ''"
+            aria-label="To date"
+            title="To date"
+            class="input input-auto"
+            @change="setFilter({ date_to: ($event.target as HTMLInputElement).value })"
+          />
+        </div>
+        <label class="flex h-9 items-center gap-2">
+          <input
+            type="checkbox"
+            :checked="filters.overdue === true"
+            @change="setFilter({ overdue: ($event.target as HTMLInputElement).checked ? 'true' : '' })"
+          />
+          Overdue only
+        </label>
+        <button v-if="hasFilters" class="btn btn-ghost" @click="clearFilters">
+          <AppIcon name="close" :size="16" /> Clear filters
         </button>
       </div>
-      <select
-        :value="filters.status ?? ''"
-        aria-label="Status"
-        :class="control"
-        @change="setFilter({ status: ($event.target as HTMLSelectElement).value })"
+      <p v-if="filters.party_id" class="border-b border-line bg-subtle px-5 py-2 text-ink2">
+        Showing one party's invoices.
+        <RouterLink :to="`/parties/${filters.party_id}`" class="link">Open the party</RouterLink>
+      </p>
+
+      <div class="table-wrap">
+        <table class="table table-hover table-wide">
+          <thead>
+            <tr>
+              <th>Invoice</th>
+              <th>Party</th>
+              <th>Date</th>
+              <th>Due</th>
+              <th class="num">Total</th>
+              <th class="num">Balance</th>
+              <th>Status</th>
+              <th v-if="auth.canWrite"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody :class="loading && result ? 'opacity-60' : ''">
+            <tr v-for="invoice in result?.items ?? []" :key="invoice.id">
+              <td>
+                <RouterLink :to="`/invoices/${invoice.id}`" class="link ref">
+                  {{ invoice.ref_code }}
+                </RouterLink>
+                <span class="block text-xs text-muted">{{ invoice.invoice_number }}</span>
+              </td>
+              <td>
+                <RouterLink :to="`/parties/${invoice.party.id}`" class="hover:text-link">
+                  {{ invoice.party.name }}
+                </RouterLink>
+              </td>
+              <td class="whitespace-nowrap">{{ day(invoice.invoice_date) }}</td>
+              <td class="whitespace-nowrap">
+                {{ day(invoice.due_date) }}
+                <span v-if="invoice.is_overdue" class="block text-xs text-danger-text">
+                  {{ invoice.days_overdue }} {{ invoice.days_overdue === 1 ? 'day' : 'days' }} late
+                </span>
+              </td>
+              <td class="num">{{ money(invoice.total) }}</td>
+              <td class="num" :class="Number(invoice.balance) ? 'font-medium' : 'text-muted'">
+                {{ money(invoice.balance) }}
+              </td>
+              <td><InvoiceStatusBadge :status="invoice.status" :overdue="invoice.is_overdue" /></td>
+              <td v-if="auth.canWrite" class="actions">
+                <button
+                  class="btn-icon"
+                  :disabled="invoice.status === 'cancelled'"
+                  :aria-label="`Edit ${invoice.ref_code}`"
+                  :title="invoice.status === 'cancelled' ? 'A cancelled invoice cannot be edited' : 'Edit'"
+                  @click="editing = invoice"
+                >
+                  <AppIcon name="edit" :size="17" />
+                </button>
+                <button
+                  class="btn-icon btn-icon-danger"
+                  :disabled="!canCancel(invoice)"
+                  :aria-label="`Cancel ${invoice.ref_code}`"
+                  :title="cancelHint(invoice)"
+                  @click="confirmCancel(invoice, load)"
+                >
+                  <AppIcon name="ban" :size="17" />
+                </button>
+              </td>
+            </tr>
+            <SkeletonRows v-if="!result && loading" :columns="auth.canWrite ? 8 : 7" />
+          </tbody>
+        </table>
+      </div>
+      <EmptyState
+        v-if="result && result.items.length === 0"
+        icon="invoice"
+        :title="hasFilters ? 'No invoices match' : 'No invoices yet'"
+        :text="hasFilters ? 'Try fewer or different filters.' : 'Add one here, or import a file.'"
       >
-        <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
-      </select>
-      <label class="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          :checked="filters.overdue === true"
-          @change="setFilter({ overdue: ($event.target as HTMLInputElement).checked ? 'true' : '' })"
-        />
-        Overdue only
-      </label>
-      <input
-        v-model="search"
-        type="search"
-        placeholder="Invoice number or SI-/PI- code"
-        aria-label="Search invoice number or reference"
-        class="w-64"
-        :class="control"
+        <button v-if="hasFilters" class="btn btn-secondary" @click="clearFilters">Clear filters</button>
+      </EmptyState>
+      <PaginationBar
+        v-if="result && result.total > 0"
+        v-model:page="page"
+        v-model:page-size="pageSize"
+        :total="result.total"
       />
-      <label class="flex items-center gap-1 text-sm text-slate-600">
-        From
-        <input
-          type="date"
-          :value="filters.date_from ?? ''"
-          :class="control"
-          @change="setFilter({ date_from: ($event.target as HTMLInputElement).value })"
-        />
-      </label>
-      <label class="flex items-center gap-1 text-sm text-slate-600">
-        To
-        <input
-          type="date"
-          :value="filters.date_to ?? ''"
-          :class="control"
-          @change="setFilter({ date_to: ($event.target as HTMLInputElement).value })"
-        />
-      </label>
-      <select
-        :value="filters.sort ?? ''"
-        aria-label="Sort"
-        :class="control"
-        @change="setFilter({ sort: ($event.target as HTMLSelectElement).value })"
-      >
-        <option v-for="s in sorts" :key="s.value" :value="s.value">{{ s.label }}</option>
-      </select>
-      <button
-        v-if="hasFilters"
-        class="text-sm text-slate-700 underline"
-        @click="((search = ''), router.replace({ query: filters.type ? { type: filters.type } : {} }))"
-      >
-        Clear filters
-      </button>
-    </div>
-    <p v-if="filters.party_id" class="text-sm text-slate-600">
-      Showing one party's invoices.
-      <RouterLink :to="`/parties/${filters.party_id}`" class="underline">Open the party</RouterLink>
-    </p>
-
-    <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
-
-    <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table class="w-full text-left text-sm">
-        <thead class="border-b border-slate-200 bg-slate-50 text-slate-600">
-          <tr>
-            <th class="px-4 py-2 font-medium">Reference</th>
-            <th class="px-4 py-2 font-medium">Number</th>
-            <th class="px-4 py-2 font-medium">Party</th>
-            <th class="px-4 py-2 font-medium">Date</th>
-            <th class="px-4 py-2 font-medium">Due</th>
-            <th class="px-4 py-2 text-right font-medium">Total</th>
-            <th class="px-4 py-2 text-right font-medium">Balance</th>
-            <th class="px-4 py-2 font-medium">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="invoice in result?.items ?? []"
-            :key="invoice.id"
-            class="border-b border-slate-100 last:border-0 hover:bg-slate-50"
-          >
-            <td class="px-4 py-2 font-mono">
-              <RouterLink :to="`/invoices/${invoice.id}`" class="underline">
-                {{ invoice.ref_code }}
-              </RouterLink>
-            </td>
-            <td class="px-4 py-2">{{ invoice.invoice_number }}</td>
-            <td class="px-4 py-2">
-              <RouterLink :to="`/parties/${invoice.party.id}`" class="hover:underline">
-                {{ invoice.party.name }}
-              </RouterLink>
-            </td>
-            <td class="px-4 py-2 whitespace-nowrap">{{ day(invoice.invoice_date) }}</td>
-            <td class="px-4 py-2 whitespace-nowrap">
-              {{ day(invoice.due_date) }}
-              <span v-if="invoice.is_overdue" class="block text-xs text-red-700">
-                {{ invoice.days_overdue }} days late
-              </span>
-            </td>
-            <td class="px-4 py-2 text-right tabular-nums">{{ money(invoice.total) }}</td>
-            <td class="px-4 py-2 text-right tabular-nums">{{ money(invoice.balance) }}</td>
-            <td class="px-4 py-2">
-              <InvoiceStatusBadge :status="invoice.status" :overdue="invoice.is_overdue" />
-            </td>
-          </tr>
-          <tr v-if="result && result.items.length === 0">
-            <td colspan="8" class="px-4 py-8 text-center text-slate-500">No invoices match.</td>
-          </tr>
-          <tr v-if="!result && loading">
-            <td colspan="8" class="px-4 py-8 text-center text-slate-500">Loading…</td>
-          </tr>
-        </tbody>
-      </table>
     </div>
 
-    <PagerBar
-      v-if="result"
-      v-model="page"
-      :total="result.total"
-      :page-size="PAGE_SIZE"
-      :noun="['invoice', 'invoices']"
+    <InvoiceEditDialog
+      v-if="editing"
+      :invoice-id="editing.id"
+      :ref-code="editing.ref_code"
+      @saved="edited"
+      @close="editing = null"
     />
   </section>
 </template>

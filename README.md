@@ -4,7 +4,7 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 6 (AI) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (rules plus Isolation Forest, per company), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work. Next: the UI design pass (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
+> **Status: Phase 7 (UI design) built, awaiting review.** Sign-in, several independent companies with a role per company, customers and suppliers, CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (rules plus Isolation Forest, per company), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work, in the Emerald Ledger design with a light and a dark mode. Next: risk profiles and new detection patterns (see [the enhancement plan](docs/ENHANCEMENT_PLAN.md)).
 
 ## What the MVP does
 
