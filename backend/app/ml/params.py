@@ -30,6 +30,46 @@ class RuleParams:
     price_deviation: float = 0.30
     price_min_history: int = 5
     price_lookback_days: int = 180
+    # NEAR_APPROVAL_LIMIT: just below a limit the company configured
+    approval_margin: float = 0.05  # within 5% below the limit
+    approval_repeat_days: int = 120  # "repeated": several near-limit records in this many days
+    approval_repeat_count: int = 2  # from one party, this one included
+    approval_creator_count: int = 3  # or entered by one user
+    # SUPPLIER_PRICE_HIGH: a supplier's unit price against other suppliers of the same item
+    supplier_price_excess: float = 0.25
+    supplier_price_window_days: int = 90  # prices of the others within this many days either way
+    supplier_price_min_others: int = 2  # other suppliers that sold the item in that window
+    supplier_price_min_lines: int = 3  # and at least this many of their lines
+    # RELATED_PARTY: shared details; names compared without legal words (Pvt, Ltd, LLP ...)
+    related_name_similarity: float = 0.9
+    related_min_name_length: int = 6
+    # BEHAVIOUR_SHIFT: recent invoices of a party against its own earlier history
+    shift_window_days: int = 60  # "recent" for invoice size
+    shift_delay_window_days: int = 90  # "recent" for payment delay
+    shift_min_recent: int = 3
+    shift_min_history: int = 6  # earlier invoices ...
+    shift_min_history_days: int = 180  # ... covering at least six months
+    shift_size_ratio: float = (
+        2.5  # median of recent totals against the earlier median, or its inverse
+    )
+    shift_size_z: float = 4.0
+    shift_delay_days: float = 20.0  # more days late than the party's usual
+    shift_delay_z: float = 4.0
+    shift_max_flags: int = 4  # a lasting shift is flagged on its first few records only
+    # PAYMENT_BURST: payments to or from one party inside any 7-day window
+    payment_burst_window_days: int = 7
+    payment_burst_min_count: int = 5
+    payment_burst_rate_multiple: float = 4.0
+    payment_burst_min_history: int = 8
+    payment_burst_max_chance: float = 1e-4  # a count this rare for the party's own usual rate
+    # PURCHASE_UNUSUAL: an item the supplier never billed, or a quantity far above its usual
+    unusual_min_invoices: int = 15  # the supplier's earlier invoices, before "new item" counts
+    unusual_min_days: int = 180
+    unusual_qty_ratio: float = 5.0
+    unusual_qty_z: float = 5.0
+    unusual_qty_min_history: int = 6
+    # codes switched off, to compare a run with and without them (evaluation only)
+    disabled: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -61,6 +101,16 @@ POINTS = {
     "NEW_PARTY_LARGE": 50,
     "DISCOUNT_UNUSUAL": 45,
     "PRICE_VARIATION": 45,
+    "NEAR_APPROVAL_LIMIT": 30,  # alone it is common; repeated it is not
+    "NEAR_APPROVAL_LIMIT_REPEATED": 55,
+    "SUPPLIER_PRICE_HIGH": 50,
+    "RELATED_PARTY_TAX_ID": 65,
+    "RELATED_PARTY_CONTACT": 50,
+    "RELATED_PARTY_NAME": 45,
+    "RELATED_PARTY_DECLARED": 30,
+    "BEHAVIOUR_SHIFT": 45,
+    "PAYMENT_BURST": 45,
+    "PURCHASE_UNUSUAL": 45,
 }
 
 LEVELS = (("high", 75), ("medium", 50), ("low", 25))

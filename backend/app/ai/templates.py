@@ -23,6 +23,17 @@ CHECK_HINTS = {
     "the order is real.",
     "DISCOUNT_UNUSUAL": "Check who approved the discount and why.",
     "PRICE_VARIATION": "Check the unit price against the price list or the quote.",
+    "NEAR_APPROVAL_LIMIT": "Check whether a larger purchase was split to stay under the "
+    "approval limit, and who approved each part.",
+    "SUPPLIER_PRICE_HIGH": "Compare the price with the quotes and prices of other suppliers "
+    "for the same item.",
+    "RELATED_PARTY": "Check whether the two parties are connected, and whether the dealings "
+    "were at arm's length and approved.",
+    "BEHAVIOUR_SHIFT": "Ask the account owner what changed for this party, and check the "
+    "recent invoices or payments against orders.",
+    "PAYMENT_BURST": "Check why so many payments were made in a short time, and whether "
+    "each one has an invoice behind it.",
+    "PURCHASE_UNUSUAL": "Check that the item or quantity was ordered, and received.",
     "ML_ANOMALY": "No single rule explains it; look at the amount, timing and party together.",
 }
 SCORE_CAVEAT = "The score sets the order of review; it is not the chance of fraud."

@@ -87,6 +87,12 @@ COVERAGE_WORDS = {
     "DISCOUNT_UNUSUAL": ("discount",),
     "PRICE_VARIATION": ("price", "median", "above", "below"),
     "ML_ANOMALY": ("unusual", "anomal", "differ", "stands out", "atypical"),
+    "NEAR_APPROVAL_LIMIT": ("approval", "limit", "below", "under"),
+    "SUPPLIER_PRICE_HIGH": ("price", "above", "higher", "median", "other suppliers"),
+    "RELATED_PARTY": ("related", "shares", "share", "same", "connected", "declared"),
+    "BEHAVIOUR_SHIFT": ("shift", "changed", "slow", "usual", "times", "median", "later"),
+    "PAYMENT_BURST": ("payments", "burst", "within", "many", "short time", "usually"),
+    "PURCHASE_UNUSUAL": ("never billed", "new item", "quantity", "usual", "first time", "unusual"),
 }
 
 

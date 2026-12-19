@@ -35,4 +35,10 @@ export const SIGNAL_NAMES: Record<string, string> = {
   DISCOUNT_UNUSUAL: 'Unusually large discount',
   PRICE_VARIATION: "Unit price far from the item's usual",
   ML_ANOMALY: 'Unusual pattern (model)',
+  NEAR_APPROVAL_LIMIT: 'Just below an approval limit',
+  SUPPLIER_PRICE_HIGH: 'Price far above other suppliers',
+  RELATED_PARTY: 'Related party',
+  BEHAVIOUR_SHIFT: "Party's behaviour has shifted",
+  PAYMENT_BURST: 'Burst of payments',
+  PURCHASE_UNUSUAL: 'Item or quantity new for this supplier',
 }

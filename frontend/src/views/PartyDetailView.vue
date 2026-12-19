@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from '../components/AppIcon.vue'
 import PartyForm from '../components/PartyForm.vue'
+import PartyProfileCard from '../components/PartyProfileCard.vue'
 import AppDialog from '../components/AppDialog.vue'
 import PageSkeleton from '../components/PageSkeleton.vue'
 import { computed, ref, watch } from 'vue'
@@ -22,7 +23,7 @@ import InvoiceStatusBadge from '../components/InvoiceStatusBadge.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import { day, money } from '../format'
 import { useAuthStore } from '../stores/auth'
-import { getParty, type Party } from '../api/parties'
+import { getParty, getPartyProfile, type Party, type PartyProfile } from '../api/parties'
 import { toast } from '../ui/feedback'
 import { confirmDeleteParty } from '../ui/parties'
 
@@ -31,6 +32,7 @@ const route = useRoute()
 const router = useRouter()
 
 const summary = ref<PartySummary | null>(null)
+const profile = ref<PartyProfile | null>(null)
 const openInvoices = ref<InvoiceSummary[]>([])
 const openTotal = ref(0)
 const payments = ref<PaymentSummary[]>([])
@@ -60,12 +62,14 @@ async function load() {
   const id = Number(route.params.id)
   error.value = null
   try {
-    const [found, invoices, recent] = await Promise.all([
+    const [found, invoices, recent, described] = await Promise.all([
       getPartySummary(id),
       listInvoices({ party_id: id, status: ['unpaid', 'partial'], sort: 'due_date', page_size: 10 }),
       listPayments({ party_id: id, page_size: 5 }),
+      getPartyProfile(id),
     ])
     summary.value = found
+    profile.value = described
     openInvoices.value = invoices.items
     openTotal.value = invoices.total
     payments.value = recent.items
@@ -108,6 +112,7 @@ async function edited(party: Party) {
           <p class="text-muted">
             <span class="font-mono">{{ summary.party.code }}</span> ·
             <span class="capitalize">{{ summary.party.party_type }}</span>
+            <span v-if="profile?.is_related_party" class="badge badge-violet ml-2">Related party</span>
           </p>
         </div>
         <div v-if="auth.canWrite" class="flex flex-wrap gap-2">
@@ -186,6 +191,8 @@ async function edited(party: Party) {
           <dd class="text-xs text-muted">from the latest detection run</dd>
         </div>
       </dl>
+
+      <PartyProfileCard v-if="profile" :profile="profile" />
 
       <div class="card p-5">
         <div class="flex items-center justify-between">

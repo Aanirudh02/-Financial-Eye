@@ -203,3 +203,59 @@ def test_ai_outputs_are_append_only_and_the_old_column_comes_back(engine: Engine
         assert columns == ["explanation"]
         assert connection.scalar(text("SELECT to_regclass('ai_outputs')")) is None
     migrate(engine, "upgrade", "head")
+
+
+def test_party_keys_are_filled_for_existing_parties_and_removed_on_downgrade(engine: Engine):
+    from app.services.normalize import normalize_email, normalize_phone, normalize_tax_id
+
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
+    migrate(engine, "upgrade", "0005")
+    details = [
+        (1, "29abcde 1234-f1z5", "Buyer@Example.COM ", "+91 98765-43210"),
+        (2, None, "", "12"),  # a phone with fewer than seven digits is no identifier
+    ]
+    with engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO companies (id, code, name, is_active) OVERRIDING SYSTEM VALUE
+                VALUES (1, 'C', 'C', true);
+        """))  # fmt: skip
+        for party_id, tax_id, email, phone in details:
+            connection.execute(
+                text(
+                    "INSERT INTO parties (id, company_id, party_type, code, name, "
+                    "name_normalized, tax_id, email, phone) OVERRIDING SYSTEM VALUE "
+                    "VALUES (:i, 1, 'supplier', :code, 'N', 'n', :tax, :email, :phone)"
+                ),
+                {
+                    "i": party_id,
+                    "code": f"S{party_id}",
+                    "tax": tax_id,
+                    "email": email,
+                    "phone": phone,
+                },  # fmt: skip
+            )
+    migrate(engine, "upgrade", "0006")
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT id, tax_id_key, email_key, phone_key, is_related_party, related_note "
+            "FROM parties ORDER BY id"
+        )).all()  # fmt: skip
+        assert rows == [
+            (1, normalize_tax_id(details[0][1]), "buyer@example.com", "9876543210", False, None),
+            (2, None, None, None, False, None),
+        ]
+        # the migration's own copy of the cleaning agrees with the app's
+        assert rows[0][1] == normalize_tax_id(details[0][1]) == "29ABCDE1234F1Z5"
+        assert rows[0][2] == normalize_email(details[0][2])
+        assert rows[0][3] == normalize_phone(details[0][3])
+    migrate(engine, "downgrade", "0005")
+    with engine.connect() as connection:
+        columns = connection.scalars(text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'parties' "
+            "AND (column_name LIKE '%\\_key' OR column_name LIKE 'related%' "
+            "OR column_name = 'is_related_party')"
+        )).all()  # fmt: skip
+        assert "tax_id_key" not in columns and "is_related_party" not in columns
+        assert connection.scalar(text("SELECT count(*) FROM parties")) == 2
+    migrate(engine, "upgrade", "head")

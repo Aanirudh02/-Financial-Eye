@@ -18,6 +18,7 @@ from app.api.v1 import (
     invoices,
     parties,
     payments,
+    settings,
 )
 from app.core.config import get_settings
 from app.core.security import signing_key
@@ -62,6 +63,7 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(companies.me_router, prefix="/api/v1")
 app.include_router(companies.router, prefix="/api/v1")
 app.include_router(parties.router, prefix="/api/v1")
+app.include_router(settings.router, prefix="/api/v1")
 app.include_router(imports.router, prefix="/api/v1")
 app.include_router(invoices.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")

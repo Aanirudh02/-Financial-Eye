@@ -53,6 +53,14 @@
   --c-customer: #2a78d6;
   --c-supplier: #eb6834;
 
+  /* the picture on the sign-in page; the coin is gold in both modes */
+  --c-illus-from: #10976b;
+  --c-illus-to: #0a6a4f;
+  --c-illus-ink: #ffffff;
+  --c-coin: #fcd462;
+  --c-coin-edge: #f2b13c;
+  --c-coin-ink: #92400e;
+
   --shadow-1: 0 1px 2px rgb(16 35 27 / 0.05), 0 1px 1px rgb(16 35 27 / 0.03);
   --shadow-2: 0 4px 16px -4px rgb(16 35 27 / 0.12), 0 2px 4px rgb(16 35 27 / 0.04);
   --shadow-3: 0 24px 64px -12px rgb(16 35 27 / 0.35);
@@ -63,51 +71,55 @@
   html.dark {
     color-scheme: dark;
 
-    --c-page: #0a1813;
-    --c-surface: #10251d;
-    --c-subtle: #163026;
-    --c-line: #21402f;
-    --c-line-strong: #375a49;
+    /* teal, a lighter dark than before; every text pair is at least 4.5:1 (checked 19 Dec 2026) */
+    --c-page: #17303a;
+    --c-surface: #1f3b46;
+    --c-subtle: #27474f;
+    --c-line: #35585f;
+    --c-line-strong: #5f8a90;
 
-    --c-ink: #e8f3ed;
-    --c-ink2: #c0d4ca;
-    --c-muted: #93ada0;
+    --c-ink: #e8f5f5;
+    --c-ink2: #c5dfe0;
+    --c-muted: #9cbfc2;
 
-    --c-brand: #34d399;
-    --c-brand-hover: #6ee7b7;
-    --c-on-brand: #04231a;
-    --c-brand-soft: #143d2f;
-    --c-link: #4ade9f;
+    --c-brand: #2dd4bf;
+    --c-brand-hover: #5eead4;
+    --c-on-brand: #062a26;
+    --c-brand-soft: #1c4a50;
+    --c-link: #5eead4;
 
     --c-danger: #c0372b;
     --c-danger-hover: #a92e23;
-    --c-danger-soft: #3d1a18;
-    --c-danger-text: #ffaaa0;
-    --c-danger-line: #6b2c27;
-    --c-warn-soft: #3a2a0d;
+    --c-danger-soft: #4a2424;
+    --c-danger-text: #ffb4aa;
+    --c-danger-line: #7a3a35;
+    --c-warn-soft: #4a3a17;
     --c-warn-text: #f7c66b;
-    --c-warn-line: #64491a;
-    --c-info-soft: #14304a;
-    --c-info-text: #93c5fd;
-    --c-teal-soft: #0f3a40;
-    --c-teal-text: #7fdce6;
-    --c-violet-soft: #2e2450;
-    --c-violet-text: #cbb8ff;
-    --c-neutral-soft: #1d3a2f;
-    --c-neutral-text: #bcd0c6;
+    --c-warn-line: #6e5424;
+    --c-info-soft: #1f3f63;
+    --c-info-text: #a9d0ff;
+    --c-teal-soft: #1b4a52;
+    --c-teal-text: #8fe3ec;
+    --c-violet-soft: #3a2f63;
+    --c-violet-text: #d4c6ff;
+    --c-neutral-soft: #2b4a52;
+    --c-neutral-text: #c9dde0;
 
-    --c-nav: #071410;
-    --c-nav-active: #123a2c;
-    --c-nav-text: #a9c8ba;
-    --c-nav-heading: #7a9c8c;
-    --c-nav-line: #16302a;
+    --c-nav: #102831;
+    --c-nav-active: #1d4650;
+    --c-nav-text: #b4d3d6;
+    --c-nav-heading: #8fb3b7;
+    --c-nav-line: #25444c;
 
     --c-customer: #3987e5;
     --c-supplier: #d95926;
 
-    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
-    --shadow-2: 0 6px 20px -4px rgb(0 0 0 / 0.5);
-    --shadow-3: 0 24px 64px -12px rgb(0 0 0 / 0.8);
+    --c-illus-from: #0f8f86;
+    --c-illus-to: #135a66;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.25);
+    --shadow-2: 0 6px 20px -4px rgb(0 0 0 / 0.4);
+    --shadow-3: 0 24px 64px -12px rgb(0 0 0 / 0.6);
   }
 }
 
@@ -182,6 +194,11 @@
   ::placeholder {
     color: var(--c-muted);
     opacity: 1;
+  }
+  /* Edge adds its own "show password" eye; the page has one already */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
   }
   ::selection {
     background: color-mix(in srgb, var(--c-brand) 25%, transparent);

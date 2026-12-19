@@ -46,6 +46,7 @@ FOREIGN_ID = {
     ("PATCH", "/parties/{party_id}"): ("party", {"name": "Taken over"}),
     ("DELETE", "/parties/{party_id}"): ("party", None),
     ("GET", "/parties/{party_id}/summary"): ("party", None),
+    ("GET", "/parties/{party_id}/profile"): ("party", None),
     ("GET", "/invoices/{invoice_id}"): ("invoice", None),
     ("PUT", "/invoices/{invoice_id}"): ("invoice", "invoice_body"),
     ("POST", "/invoices/{invoice_id}/cancel"): ("invoice", None),
@@ -86,6 +87,8 @@ WRITES = {
     ("POST", "/detection/runs"),
     ("POST", "/alerts/{alert_id}/attachments"),
 }
+# company settings: checked in test_settings_belong_to_one_company
+SETTINGS = {("GET", "/settings/approval-limits"), ("PUT", "/settings/approval-limits")}
 # the assistant: checked in test_the_assistant_sees_only_its_company
 ASSISTANT = {("GET", "/assistant/status"), ("POST", "/assistant/ask")}
 # same for every company
@@ -138,7 +141,7 @@ def test_every_route_is_covered():
         else:
             other.add((method, path))
     assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
-    covered = set(FOREIGN_ID) | LISTS | WRITES | ASSISTANT | set(SHARED)
+    covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | ASSISTANT | set(SHARED)
     assert company_routes == covered, (
         f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
     )
@@ -284,8 +287,11 @@ def test_writes_stay_inside_the_company(client, db: Session, two):
     assert client.get(path % (a["alert"], a["attachment"]), headers=headers).status_code == 200
 
     # a party created in A is not in B, even with the same code as B's
-    created = client.post(f"{API}/parties", headers=headers,
-                          json={"party_type": "customer", "code": "ONLYB", "name": "Mine"})
+    created = client.post(
+        f"{API}/parties",
+        headers=headers,
+        json={"party_type": "customer", "code": "ONLYB", "name": "Mine"},
+    )
     assert created.status_code == 201  # codes are unique per company, not globally
     assert created.json()["id"] not in _ids(client, f"{API}/parties", two["headers_b"])
 
@@ -412,3 +418,29 @@ def test_the_assistant_sees_only_its_company(client, two):
     # the answer is counted for A only
     assert client.get(f"{API}/assistant/status", headers=headers_a).json()["used_today"] == 1
     assert client.get(f"{API}/assistant/status", headers=headers_b).json()["used_today"] == 0
+
+
+def test_settings_belong_to_one_company(client, db: Session, two, headers_for):
+    """A's approval limits are not B's; B's admin cannot change A's through A's id."""
+    admin_a = headers_for("admin")
+    admin_b = headers_for("admin", in_company=two["company_b"])
+    put = client.put(f"{API}/settings/approval-limits", headers=admin_a, json={"purchase": "5000"})
+    assert put.status_code == 200
+    mine = client.get(f"{API}/settings/approval-limits", headers=admin_a).json()
+    theirs = client.get(f"{API}/settings/approval-limits", headers=admin_b).json()
+    assert mine["purchase"] == "5000.00" and theirs["purchase"] is None
+    # B's admin is no member of A: A's company id answers 404, and nothing changed
+    across = {**admin_b, "X-Company-Id": admin_a["X-Company-Id"]}
+    assert client.put(f"{API}/settings/approval-limits", headers=across,
+                      json={"purchase": "1"}).status_code == 404  # fmt: skip
+    assert (
+        client.get(f"{API}/settings/approval-limits", headers=admin_a).json()["purchase"]
+        == "5000.00"
+    )
+
+
+def test_a_profile_counts_only_its_own_company(client, two):
+    """Both companies have a party C1 with the same invoice numbers and a flagged duplicate."""
+    for key, headers in (("a", two["headers_a"]), ("b", two["headers_b"])):
+        body = client.get(f"{API}/parties/{two[key]['party']}/profile", headers=headers).json()
+        assert body["invoice_count"] == 2 and body["alerts"]["total"] == 1

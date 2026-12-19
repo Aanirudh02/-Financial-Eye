@@ -12,23 +12,9 @@ import pandas as pd
 
 from app.ml.frames import Frames
 from app.ml.params import POINTS, RuleParams
+from app.ml.patterns import PATTERNS
 from app.ml.signals import Signal, money
-
-ROBUST_Z = 0.6745
-
-
-def _day(value: pd.Timestamp) -> str:
-    return value.strftime("%Y-%m-%d")
-
-
-def robust_z(value: float, history: np.ndarray) -> tuple[float | None, float, float]:
-    """(z, median, MAD). z is None when MAD is zero: then only the ratio to the median counts."""
-    median = float(np.median(history))
-    mad = float(np.median(np.abs(history - median)))
-    if mad == 0:
-        return None, median, mad
-    return ROBUST_Z * (value - median) / mad, median, mad
-
+from app.ml.stats import bursts, day, robust_z
 
 # ---------- duplicates ----------
 
@@ -46,7 +32,7 @@ def duplicate_invoices_exact(frames: Frames, params: RuleParams) -> Iterator[Sig
         for _, row in group.iloc[1:].iterrows():
             yield Signal(
                 "invoice", int(row.id), "DUP_INVOICE_EXACT", "rule", POINTS["DUP_INVOICE_EXACT"],
-                f"Same number and total as {first.ref_code} ({_day(first.invoice_date)})",
+                f"Same number and total as {first.ref_code} ({day(first.invoice_date)})",
                 {
                     "related": [first.ref_code],
                     "invoice_number": row.invoice_number,
@@ -103,7 +89,7 @@ def duplicate_payments_by_reference(frames: Frames, params: RuleParams) -> Itera
             yield Signal(
                 "payment", int(row.id), "DUP_PAYMENT_REF", "rule", POINTS["DUP_PAYMENT_REF"],
                 f"Same reference {row.external_reference} and amount {money(row.amount)} as "
-                f"{first.ref_code} ({_day(first.payment_date)})",
+                f"{first.ref_code} ({day(first.payment_date)})",
                 {"related": [first.ref_code], "reference": row.external_reference,
                  "amount": row.amount},
             )  # fmt: skip
@@ -177,35 +163,22 @@ def frequency_bursts(frames: Frames, params: RuleParams) -> Iterator[Signal]:
     invoices = frames.invoices
     if invoices.empty:
         return
-    window = pd.Timedelta(days=params.burst_window_days - 1)
     for _, group in invoices.groupby(["party_id", "invoice_type"], sort=False):
         if len(group) < params.burst_min_history + params.burst_min_count:
             continue
-        dates = group["invoice_date"].reset_index(drop=True)
-        # usual count per window, from the party's whole span of activity
-        span_days = max((dates.iloc[-1] - dates.iloc[0]).days + 1, params.burst_window_days)
-        usual = len(dates) * params.burst_window_days / span_days
-        threshold = max(params.burst_min_count, params.burst_rate_multiple * usual)
-        in_burst: dict[int, tuple[int, pd.Timestamp]] = {}
-        end = 0
-        for start in range(len(dates)):
-            end = max(end, start)
-            while end + 1 < len(dates) and dates[end + 1] - dates[start] <= window:
-                end += 1
-            count = end - start + 1
-            if count >= threshold and start >= params.burst_min_history:
-                for k in range(start, end + 1):
-                    if k not in in_burst or in_burst[k][0] < count:
-                        in_burst[k] = (count, dates[start])
+        in_burst, usual = bursts(
+            group["invoice_date"], params.burst_window_days, params.burst_min_count,
+            params.burst_rate_multiple, params.burst_min_history,
+        )  # fmt: skip
         rows = group.reset_index(drop=True)
         for k, (count, first) in in_burst.items():
             row = rows.iloc[k]
             yield Signal(
                 "invoice", int(row.id), "FREQ_BURST", "rule", POINTS["FREQ_BURST"],
                 f"{count} invoices from this party within {params.burst_window_days} days of "
-                f"{_day(first)}; usually about {usual:.1f}",
+                f"{day(first)}; usually about {usual:.1f}",
                 {"count": count, "usual_per_window": round(usual, 2),
-                 "window_start": _day(first)},
+                 "window_start": day(first)},
             )  # fmt: skip
 
 
@@ -234,7 +207,7 @@ def new_party_large(frames: Frames, params: RuleParams) -> Iterator[Signal]:
                     f"({money(cutoff)})",
                     {"total": row.total, "earlier_invoices": earlier,
                      "percentile_value": round(cutoff, 2),
-                     "first_seen": _day(group["invoice_date"].iloc[0])},
+                     "first_seen": day(group["invoice_date"].iloc[0])},
                 )  # fmt: skip
 
 
@@ -322,8 +295,10 @@ RULES: list[Callable[[Frames, RuleParams], Iterator[Signal]]] = [
     new_party_large,
     unusual_discounts,
     price_variations,
+    *PATTERNS,
 ]
 
 
 def run_rules(frames: Frames, params: RuleParams) -> list[Signal]:
-    return [signal for rule in RULES for signal in rule(frames, params)]
+    signals = [signal for rule in RULES for signal in rule(frames, params)]
+    return [signal for signal in signals if signal.code not in params.disabled]

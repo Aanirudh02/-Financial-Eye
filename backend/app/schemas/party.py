@@ -36,6 +36,9 @@ EmailText = Annotated[
 ]
 # blank input means "none"
 OptionalText = Annotated[ShortText | None, BeforeValidator(_blank_to_none)]
+RelatedNote = Annotated[
+    Annotated[str, StringConstraints(max_length=500)] | None, BeforeValidator(_blank_to_none)
+]
 Email = Annotated[EmailText | None, BeforeValidator(_blank_to_none)]
 
 
@@ -48,6 +51,8 @@ class PartyCreate(BaseModel):
     tax_id: OptionalText = None
     email: Email = None
     phone: OptionalText = None
+    is_related_party: bool = False
+    related_note: RelatedNote = None
 
 
 class PartyUpdate(BaseModel):
@@ -59,6 +64,8 @@ class PartyUpdate(BaseModel):
     tax_id: OptionalText = None
     email: Email = None
     phone: OptionalText = None
+    is_related_party: bool | None = None
+    related_note: RelatedNote = None
 
 
 class PartyOut(BaseModel):
@@ -71,4 +78,6 @@ class PartyOut(BaseModel):
     tax_id: str | None
     email: str | None
     phone: str | None
+    is_related_party: bool
+    related_note: str | None
     created_at: datetime

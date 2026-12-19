@@ -13,8 +13,9 @@
         try {
           choice = localStorage.getItem('financial-eye.theme')
         } catch (e) {}
+        // light unless the user chose dark, or "same as the device" and the device is dark
         var dark =
-          choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+          choice === 'dark' || (choice === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
         document.documentElement.classList.toggle('dark', dark)
       })()
     </script>

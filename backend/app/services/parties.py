@@ -4,7 +4,13 @@ from sqlalchemy.orm import Session
 
 from app.models import Invoice, Party, Payment, User
 from app.services import audit
-from app.services.normalize import normalize_code, normalize_name
+from app.services.normalize import (
+    normalize_code,
+    normalize_email,
+    normalize_name,
+    normalize_phone,
+    normalize_tax_id,
+)
 
 
 class DuplicateCodeError(Exception):
@@ -40,6 +46,8 @@ def create_party(
     tax_id: str | None = None,
     email: str | None = None,
     phone: str | None = None,
+    is_related_party: bool = False,
+    related_note: str | None = None,
 ) -> Party:
     code = normalize_code(code)
     if find_by_code(db, company_id, code):
@@ -53,6 +61,11 @@ def create_party(
         tax_id=tax_id,
         email=email,
         phone=phone,
+        tax_id_key=normalize_tax_id(tax_id),
+        email_key=normalize_email(email),
+        phone_key=normalize_phone(phone),
+        is_related_party=is_related_party,
+        related_note=related_note,
     )
     try:
         with db.begin_nested():  # a concurrent insert of the same code fails here, not later
@@ -67,6 +80,11 @@ def update_party(party: Party, changes: dict) -> Party:
         setattr(party, field, value)
     if "name" in changes:
         party.name_normalized = normalize_name(party.name)
+    party.tax_id_key = normalize_tax_id(party.tax_id)
+    party.email_key = normalize_email(party.email)
+    party.phone_key = normalize_phone(party.phone)
+    if not party.is_related_party:
+        party.related_note = None  # the note explains the declaration
     return party
 
 

@@ -27,3 +27,25 @@ def normalize_code(code: str) -> str:
 def normalize_reference(reference: str | None) -> str:
     """Bank and payment references compare like invoice numbers: 'utr 0042-x' -> 'UTR0042X'."""
     return normalize_invoice_number(reference) if reference else ""
+
+
+def normalize_tax_id(value: str | None) -> str | None:
+    """'27aapfu0939f1zv ' and '27 AAPFU0939F1ZV' compare equal. Empty becomes None."""
+    if not value:
+        return None
+    key = normalize_invoice_number(value)
+    return key or None
+
+
+def normalize_email(value: str | None) -> str | None:
+    key = value.strip().casefold() if value else ""
+    return key or None
+
+
+def normalize_phone(value: str | None) -> str | None:
+    """Digits only, and for long numbers the last ten, so '+91 98765 43210' equals '9876543210'.
+    Fewer than seven digits is not a usable number."""
+    digits = "".join(c for c in (value or "") if c.isdigit())
+    if len(digits) < 7:
+        return None
+    return digits[-10:]

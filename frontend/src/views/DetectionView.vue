@@ -7,6 +7,7 @@ import { RouterLink } from 'vue-router'
 import ErrorNote from '../components/ErrorNote.vue'
 import { ApiError, type Page } from '../api/client'
 import { getRun, listRuns, SIGNAL_NAMES, startRun, type DetectionRun } from '../api/detection'
+import ApprovalLimitsCard from '../components/ApprovalLimitsCard.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import { when } from '../format'
 import { useAuthStore } from '../stores/auth'
@@ -101,8 +102,9 @@ const barWidth = (count: number) => `${(count / (sortedSignals.value[0]?.[1] || 
         <h1 class="page-title">Detection</h1>
         <p class="page-note">
           Checks every invoice and payment with rules (duplicates, unusual amounts, bursts of
-          activity, new parties with large invoices, unusual discounts and prices) and with a
-          machine-learning model that spots unusual combinations. Each flagged record gets a score
+          activity, new parties with large invoices, unusual discounts and prices, amounts just
+          under an approval limit, prices above other suppliers, related parties, changes in how a
+          party behaves) and with a machine-learning model that spots unusual combinations. Each flagged record gets a score
           from 0 to 100. The score sets the order of review; it is not the chance that something is
           fraud.
         </p>
@@ -181,6 +183,8 @@ const barWidth = (count: number) => `${(count / (sortedSignals.value[0]?.[1] || 
       />
     </div>
     <PageSkeleton v-else-if="!runs && !error" />
+
+    <ApprovalLimitsCard :can-edit="auth.role === 'admin'" />
 
     <div v-if="runs && runs.total > 0" class="card">
       <h2 class="card-title p-5 pb-3">Run history</h2>

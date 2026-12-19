@@ -10,12 +10,22 @@ FILES = [("parties", "parties"), ("invoices", "invoices"), ("payments", "payment
 
 
 def import_generated(
-    client: TestClient, headers: dict, seed: int, folder: Path, size: str = "large"
+    client: TestClient,
+    headers: dict,
+    seed: int,
+    folder: Path,
+    size: str = "large",
+    admin: dict | None = None,
 ) -> list[dict]:
     """Imports the dataset into the headers' company and returns its answer key rows (as the CSV
-    would read)."""
+    would read). With `admin` headers the dataset's approval limits are set too."""
     data = generate(seed=seed, size=size)
     write(data, folder)
+    if admin and data.settings.get("approval_limits"):
+        response = client.put(
+            "/api/v1/settings/approval-limits", json=data.settings["approval_limits"], headers=admin
+        )
+        assert response.status_code == 200, response.text
     for entity, name in FILES:
         response = client.post(
             f"/api/v1/imports/{entity}",

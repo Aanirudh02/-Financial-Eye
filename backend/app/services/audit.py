@@ -22,6 +22,7 @@ PAYMENT = "payment"
 PARTY = "party"
 IMPORT = "import_batch"
 DETECTION_RUN = "detection_run"
+SETTINGS = "company_settings"
 
 
 def _plain(value: Any) -> Any:
