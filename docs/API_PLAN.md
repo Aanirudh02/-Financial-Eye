@@ -8,6 +8,8 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 - Errors return `{ "detail": "..." }` with 400, 401, 403, 404, 409, 422 or 429.
 - Money is returned as a string (`"12500.00"`) to avoid rounding.
 - Role needed: R = any user, W = analyst or admin.
+- Company routes need the `X-Company-Id` header (missing: 400; not a member or unknown: 404).
+- Per-user limits, answered with 429 and `Retry-After` (counted in the server process): report export 20 a minute, import upload 10, attachment upload 20, detection runs 5 (a plain run and a training run share the count), forecast runs 5, bank auto-match 10, AI requests 10. A request refused for its role is 403 and is not counted.
 
 ## Endpoints
 

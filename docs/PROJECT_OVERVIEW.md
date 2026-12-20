@@ -1,6 +1,6 @@
 # Project Overview
 
-Written 20 December 2026, after Phase 10 was merged. This is the one document that describes the whole of Financial Eye: what it is for, the technology, how the pieces fit, how the data flows, how we work. It describes what is **built**, and it points to the detailed documents instead of repeating them. Where a plan and the code differ, the code is described here.
+Written 20 December 2026, after Phase 10 was merged; brought up to date on 21 December 2026 (Phase 11b). This is the one document that describes the whole of Financial Eye: what it is for, the technology, how the pieces fit, how the data flows, how we work. It describes what is **built**, and it points to the detailed documents instead of repeating them. Where a plan and the code differ, the code is described here.
 
 Deployment is **not decided** (section 14). Nothing here assumes a host.
 
@@ -77,20 +77,20 @@ Finance Eye/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py           app, CORS, routers, startup checks
-│   │   ├── core/             config, security (JWT, Argon2), ratelimit (login)
+│   │   ├── core/             config, security (JWT, Argon2), errors, middleware, ratelimit
 │   │   ├── db/               engine and sessions, scope_session (row-level security), roles check
 │   │   ├── models/           SQLAlchemy tables
 │   │   ├── schemas/          Pydantic request and response models
-│   │   ├── api/              deps.py (user, company, role, today), pagination, v1/ routers
+│   │   ├── api/              deps.py (user, company, role, today, throttle), limits.py, pagination, v1/ routers
 │   │   ├── services/         business logic (invoices, payments, ledger, bank, imports, alerts,
-│   │   │                     attachments, audit, profiles, behaviour, forecasts, dashboard, ...)
+│   │   │                     attachments, audit, profiles, behaviour, forecasts, dashboard, reports, ...)
 │   │   ├── importers/        file parsing, validation, column definitions
 │   │   ├── ml/               detection (section 8)
 │   │   ├── forecast/         forecasting (section 10)
 │   │   └── ai/               AI layer (section 9)
 │   ├── alembic/versions/     migrations 0001 to 0008
 │   ├── scripts/              data generator, loaders, user creation, evaluation scripts
-│   └── tests/                about 430 tests
+│   └── tests/                about 530 tests
 ├── frontend/src/
 │   ├── api/                  typed HTTP client, one file per area
 │   ├── stores/auth.ts        user, token, current company and role
@@ -106,7 +106,7 @@ Finance Eye/
 
 ## 5. Data model
 
-Migrations `0001` to `0008`, in `backend/alembic/versions/`. Full columns: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) (its main text still describes the MVP; later phases are in the migrations and in CLAUDE.md).
+Migrations `0001` to `0008`, in `backend/alembic/versions/`. Full columns: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) (brought up to date in Phase 11b).
 
 | Area | Tables | Notes |
 |---|---|---|
@@ -144,6 +144,7 @@ Isolation is tested in `tests/test_isolation.py` (every endpoint: a member of A 
 | Sign-in | Email and password, Argon2id. JWT (HS256, 8 hours) in the `Authorization` header. No cookies. No sign-up: users are made with `scripts.create_user` |
 | Token storage | `sessionStorage`, on purpose (ARCHITECTURE.md section 5): closing the browser signs out. This makes XSS the risk to guard, so there is no `v-html` with data or AI text |
 | Login limit | In memory: 5 failures per (address, email) or 30 per address in 15 minutes, then 429 with `Retry-After`. Resets on restart; several processes would each count alone |
+| Request limits | Per user, in memory, 429 with `Retry-After`: report export 20 a minute, import upload 10, attachment upload 20, detection runs 5 (runs and training together), forecast runs 5, bank auto-match 10, AI 10. The limit sits after the role check, so a refused role is 403 and not counted (`app/api/limits.py`, `tests/test_rate_limits.py`) |
 | Secrets | `JWT_SECRET` (32 characters or more) is required: the API refuses to start without it. `.env` is ignored by Git. Secrets are never in `VITE_*` variables, which are public |
 | CORS | Exact allowlist from `CORS_ORIGINS`; `X-Company-Id` must stay in `allow_headers` |
 | Input | Pydantic validation; SQLAlchemy bound parameters; no text-to-SQL anywhere |
@@ -151,7 +152,7 @@ Isolation is tested in `tests/test_isolation.py` (every endpoint: a member of A 
 | Attachments | PDF, PNG, JPEG, CSV; 5 MB each, 100 MB per company; content checked against the extension; stored in the database; served only as `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and a sandbox CSP |
 | Audit | Append-only `audit_events`: case changes, invoice created/updated (with a field diff)/cancelled, payment created, import finished, detection runs, settings and party changes, forecast runs, report exports |
 | Errors | No stack traces, SQL or echoed input in any answer: validation errors keep field and reason only; a value the database cannot hold is 422; anything unexpected is 500 with a request id, logged in full on the server |
-| Request limits | 1 MiB body (6 MiB for the two upload routes), 413 above; every text and list input has a maximum (a test scans the API's own schema); request models refuse unknown fields; exports limited to 20,000 rows and 20 a minute per user |
+| Request limits | 1 MiB body (6 MiB for the two upload routes), 413 above; every text and list input has a maximum (a test scans the API's own schema); request models refuse unknown fields; exports limited to 20,000 rows; expensive routes limited per user (see above) |
 | Headers and logs | `nosniff`, `DENY` framing, no referrer, no-store, a closed content policy and an `X-Request-Id` on every answer; the access log has method, path, status, time and user, never the query string, a body or a token |
 | Production switch | `APP_ENV=production` turns off `/docs` and `/openapi.json` and refuses development database passwords and `http://` origins at startup |
 | AI | The model sees only an evidence pack (no database ids, no email addresses); text from records is treated as data; every output is validated; limits per user and per company |
@@ -227,10 +228,11 @@ Code: `backend/app/forecast/`, `services/forecasts.py`, `services/behaviour.py`.
 
 ## 11. Frontend
 
-- **Pages** (sidebar groups): Dashboard, Forecast, Assistant; Invoices, Payments, Bank, Customers and suppliers; Investigation (queue, case, case report), Detection; Import; Companies (company admins and superusers). Sales and purchases share the invoice screens, switched by type.
+- **Pages** (sidebar groups): Dashboard, Forecast, Reports, Assistant; Invoices, Payments, Bank, Customers and suppliers; Investigation (queue, case, case report), Detection; Import; Companies (company admins and superusers). Sales and purchases share the invoice screens, switched by type.
 - **State**: Pinia `auth` store holds the user, token and current company; the API client adds `Authorization` and `X-Company-Id` to every request and signs the user out on 401. Switching company clears loaded data.
 - **Design system** (Emerald Ledger, Phase 7 and its review): every colour is a CSS variable in `style.css`, exposed to Tailwind with `@theme inline`. Never write colours in components: use the tokens and the component classes (`card`, `btn*`, `field`, `input`, `badge*`, `notice*`, `table*`). Light is the default; dark is a teal variant; print is always light. Text pairs are at least 4.5:1 in both modes; the chart pair is blue and orange, checked for colour blindness.
-- **Shared pieces**: `AppDialog`, `askConfirm` and `toast` (no `window.confirm`), `ErrorNote`, `EmptyState`, `SkeletonRows`, `PageSkeleton`, `PaginationBar` (`‹ ›` with 10/25/50/100 rows).
+- **Shared pieces**: `AppDialog`, `askConfirm` and `toast` (no `window.confirm`), `ErrorNote`, `EmptyState`, `SkeletonRows`, `PageSkeleton`, `PaginationBar` (`‹ ›` with 10/25/50/100 rows), `PartyFilter` (an optional party choice for filters).
+- **Reports page** (`ReportsView.vue`, `/reports/:name?`): the report is in the address and so are the filters, so a link or Back returns to the same view. Only the filters the chosen report accepts are shown and sent (the API refuses the others). Downloads go through `apiDownload`, which sends the bearer token and `X-Company-Id`; the API's 422 and 429 messages are shown above the table. A few detail columns (subtotal, discount, tax and similar) are hidden on screens narrower than 1536 px so the totals fit; print and the downloads have every column. Printing shows the page's rows with the filters and the row range in a header; the sidebar and filters are left out and it is always light.
 - **Checks**: `vue-tsc` and `vite build`. There are no component or end-to-end tests yet; each page is checked by hand in a browser in light, dark and phone size.
 
 ## 12. How data moves: the main flows
@@ -250,20 +252,22 @@ Code: `backend/app/forecast/`, `services/forecasts.py`, `services/behaviour.py`.
 | Document | Contents | Current? |
 |---|---|---|
 | [CLAUDE.md](../CLAUDE.md) | Working rules, every decision as built, the Checkpoint | Yes: the source of truth for decisions |
-| [README.md](../README.md) | How to run, scripts, settings | Yes; its Status line still says Phase 10 awaits review |
+| [README.md](../README.md) | How to run, scripts, settings | Yes (21 December 2026) |
 | [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md) | The approved plan for Phases 4 to 11, risks, estimates | Plan; the phases built differ in details, CLAUDE.md wins |
 | [ML_PIPELINE.md](ML_PIPELINE.md) | Rules, scoring, evaluation, AI, learning from reviews | Yes |
 | [FORECASTING.md](FORECASTING.md) | Forecast methods, evaluation, limits | Yes |
-| [API_PLAN.md](API_PLAN.md) | Endpoints | Yes, except the Reports section (planned, not built) |
-| [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | Tables | Partly: its main text is the MVP; later tables are added at the end |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | MVP architecture, security, testing strategy | MVP-era; this overview supersedes its diagram and layout |
-| [MASTER_PLAN.md](MASTER_PLAN.md), [FEATURES.md](FEATURES.md), [PHASE_ROADMAP.md](PHASE_ROADMAP.md) | MVP goals, feature list, schedule | History; PHASE_ROADMAP still shows Phase 10 as planned |
+| [API_PLAN.md](API_PLAN.md) | Endpoints, conventions, per-user limits | Yes |
+| [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | Tables, constraints, row-level security | Yes (21 December 2026) |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Diagram, layout, pages, security controls, testing strategy | Yes (21 December 2026) |
+| [PHASE_11_BACKLOG.md](PHASE_11_BACKLOG.md), [DEPLOYMENT_TODO.md](DEPLOYMENT_TODO.md) | What is not built; what the owner still has to do | Yes |
+| [PHASE_ROADMAP.md](PHASE_ROADMAP.md) | Schedule and the state of every phase | Yes (its second half is the original MVP plan, kept as history) |
+| [MASTER_PLAN.md](MASTER_PLAN.md), [FEATURES.md](FEATURES.md) | MVP goals, feature list | History |
 | [FREE_DEPLOYMENT.md](FREE_DEPLOYMENT.md) | A free-hosting proposal (Cloudflare Pages, Render, Neon) | A proposal only: not decided |
 | [LEARNING_ROADMAP.md](LEARNING_ROADMAP.md) | What to study | Reference |
 
 ## 14. Working process
 
-- **Phases.** One feature branch per phase (`feature/phase-N` from `main`), backend then frontend with tests alongside, then all checks, then the user reviews, then the merge into `main`. Push only when asked. Phases so far: 0 to 3 MVP; 4 multi-company; 5 investigation centre; 6 AI; 7 UI design; 8 risk profiles and new rules; 9 advanced ML; 10 forecasting (all merged). Phase 11 is reports and hardening.
+- **Phases.** One feature branch per phase (`feature/phase-N` from `main`), backend then frontend with tests alongside, then all checks, then the user reviews, then the merge into `main`. Push only when asked. Phases so far: 0 to 3 MVP; 4 multi-company; 5 investigation centre; 6 AI; 7 UI design; 8 risk profiles and new rules; 9 advanced ML; 10 forecasting (all merged). Phase 11 is reports and hardening (high-priority items merged locally); Phase 11b is the medium-priority items.
 - **Checks before review.** The backend tests run as parallel groups of files (about a minute; about six minutes in one process); `ruff check app tests scripts` (never `ruff format` over old code); `npm run build`; each new endpoint and table gets isolation tests; each new page is checked in light, dark and phone size from a scratch build (`vite preview --outDir ... --bypass-lock`). Database-heavy evaluations never run while the test suite runs.
 - **Evaluation discipline.** Generated data with fixed seeds: 42 to develop, 7 to validate, 1234 to test and look at once per phase. Never tune on 1234. The answer key is read only by evaluation scripts.
 - **Notes.** All notes and memory live in this repository (`CLAUDE.md`). The user's "stop" saves a checkpoint commit; "restore" continues from it. At the end of a phase the reply ends with a ready-to-paste prompt for the next chat, headed by the recommended model and effort.
@@ -277,12 +281,12 @@ See [README.md](../README.md). In short: `docker compose up -d`; set `JWT_SECRET
 
 | Item | State |
 |---|---|
-| Reports page | The reports and their CSV and Excel export are built (API only); the page is in PHASE_11_BACKLOG.md |
-| Hardening | Done in Phase 11 except rate limits on the other expensive routes and a shared store (backlog) |
+| Reports page | Built in Phase 11b (awaiting review) |
+| Hardening | Done in Phases 11 and 11b except a shared rate-limit store (needed only with more than one API process) and row-level security for `company_members`, `users` and `companies` (backlog) |
 | **Deployment** | **Not decided, and not part of Phase 11.** The full list of what is left is in [DEPLOYMENT_TODO.md](DEPLOYMENT_TODO.md). Open questions: where the API and database run; a paid or other LLM provider if real data is ever used (the free Gemini tier may train on its inputs); whether the login limit must be shared across processes; backups; memory limits for detection on a small host (detection and forecasting were not measured on a 512 MB server) |
 | Real data test | Wanted after the MVP: UCI Online Retail II for sales, public supplier payment files for purchases. Generated data stays needed to measure what detection misses |
 | Component and end-to-end tests | Postponed |
 | Manual bank match screen, risk distribution chart | Optional, not built |
 | Seed 1234 for Phase 10 | Not looked at; look once for the final forecast figures |
 | Forecast ranges | Cover about 75%, below the 80% aimed for |
-| Stale documents | Section 13 lists them; to be brought up to date in Phase 11 |
+| Stale documents | None known: README, ARCHITECTURE, DATABASE_SCHEMA, API_PLAN, PHASE_ROADMAP and this file were refreshed on 21 December 2026 |

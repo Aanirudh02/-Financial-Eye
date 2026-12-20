@@ -4,18 +4,21 @@
 
 Financial Eye imports sales, purchase, payment and bank data, shows the financial position on a dashboard, flags suspicious transactions with rules and an Isolation Forest model, and answers questions about those flags using the actual records.
 
-> **Status: Phase 11 (reports and hardening) built, awaiting review; Phase 10 (forecasting) is merged. Deployment is not decided: see [what is left](docs/DEPLOYMENT_TODO.md).** Sign-in, several independent companies with a role per company, customers and suppliers (with a profile of how each usually behaves), CSV/Excel import, the synthetic data generator, invoices, payments, bank auto-matching, the dashboard (per company, or all your companies added up), detection (fifteen rules, a statistical detector and Isolation Forest, per company, with scores that can learn from closed cases, including amounts just under an approval limit, prices above other suppliers, related parties, behaviour shifts, payment bursts and unusual purchases), the investigation centre (queue, cases, notes, attachments, audit trail) and the AI layer (case explanations, investigation reports, an assistant for questions, every AI text checked before it is shown) work, in the Emerald Ledger design with a light and a dark mode. The Forecast page (sales, purchases and cash six months ahead with a range, an expected balance when an opening balance is entered, how customers pay, supplier prices, and forecasts compared with what happened; labelled as an estimate) is described in [the forecasting notes](docs/FORECASTING.md). Reports (sales and purchase registers, a financial summary and flagged transactions, with filters and CSV or Excel export) are served by the API; their page is in [the backlog](docs/PHASE_11_BACKLOG.md). Next: the owner's deployment decision, then the backlog.
+> **Status (21 December 2026): Phases 1 to 11 are built and merged into `main` locally; Phase 11b (the reports page, more rate limits, this documentation refresh) is awaiting review. Deployment is not decided: see [what is left](docs/DEPLOYMENT_TODO.md).**
 
-## What the MVP does
+What works: sign-in; several independent companies with a role per company; customers and suppliers, each with a profile of how they usually behave; CSV and Excel import; a synthetic data generator; invoices, payments and bank auto-matching; the dashboard (per company, or all your companies added up); detection (fifteen rules, a statistical detector and Isolation Forest per company, with scores that can learn from closed cases); the investigation centre (queue, cases, notes, attachments, audit trail); the AI layer (case explanations, investigation reports and an assistant, every AI text checked before it is shown); the Forecast page (sales, purchases and cash six months ahead with a range, labelled as an estimate, see [the forecasting notes](docs/FORECASTING.md)); and the Reports page (sales and purchase registers, a financial summary and flagged transactions, with filters, CSV and Excel download and a print layout). The design is Emerald Ledger, with a light and a dark mode. The whole project in one document: [Project overview](docs/PROJECT_OVERVIEW.md).
+
+## What it does
 
 - Imports CSV and Excel files with row-level validation
-- Manages sales invoices, purchase invoices and payments
-- Shows sales, purchases, receivables, payables and monthly trends
-- Flags duplicates, unusual amounts, unusual frequency, discounts and price changes
-- Scores each flag 0–100 (High / Medium / Low) with stored evidence
-- Lets a reviewer set a status and add investigation notes
-- Answers questions with transaction references
-- Exports filtered results to CSV
+- Manages sales invoices, purchase invoices, payments and bank lines, for one or several companies
+- Shows sales, purchases, receivables, payables, ageing and monthly trends
+- Flags duplicates, unusual amounts, prices, discounts, bursts, related parties and more
+- Scores each flag 0–100 (High / Medium / Low) with the reasons behind it
+- Runs investigations: assign, note, attach files, close with an outcome, audit every change
+- Explains cases, writes investigation reports and answers questions, citing records
+- Forecasts sales, purchases and cash, with a range
+- Reports and exports to CSV and Excel
 
 A flag means "worth reviewing". The system does not decide that something is fraud.
 
@@ -26,10 +29,10 @@ A flag means "worth reviewing". The system does not decide that something is fra
 | Frontend | Vue 3, TypeScript, Vite, Tailwind CSS, Chart.js |
 | Backend | Python 3.13, FastAPI, Pydantic, SQLAlchemy, Alembic |
 | Database | PostgreSQL |
-| ML | Pandas, NumPy, scikit-learn (Isolation Forest) |
+| ML and forecasting | pandas, NumPy, scikit-learn (Isolation Forest, logistic regression); forecasts in NumPy |
 | AI | Gemini API over plain HTTPS (optional; standard texts without a key) |
 | Infrastructure | Docker (local database), GitHub Actions |
-| Hosting | Cloudflare Pages, Render, Neon |
+| Hosting | Not decided ([proposal](docs/FREE_DEPLOYMENT.md), [what is left](docs/DEPLOYMENT_TODO.md)) |
 
 ## Run locally
 
@@ -70,27 +73,33 @@ The API will not start without `JWT_SECRET` (at least 32 characters). There is n
 
 **Company isolation:** every company-owned row carries `company_id`. The API checks the user's membership of the company named in the `X-Company-Id` header (an unknown company gives 404), filters every query by it, and PostgreSQL row-level security enforces the same rule underneath. That only works if the API connects as a role that does not own the tables: `DATABASE_URL` is that role (`financial_eye_app`), and `MIGRATION_DATABASE_URL` is the owner, used only by Alembic and `setup_app_role`. The API logs a warning at startup if `DATABASE_URL` can bypass row-level security.
 
-**Reports:** `GET /api/v1/reports/{sales|purchases|financial-summary|suspicious}` (with `date_from`, `date_to`, `party_id`, `status`, `overdue`, `level`, `type` where they apply) and `/export?format=csv|xlsx`, for the company in `X-Company-Id`. Exports are limited to 20,000 rows and 20 a minute per user, are audited, and never contain a formula: text that starts with `=`, `+`, `-` or `@` gets a leading apostrophe.
+**Reports:** the **Reports** page in the sidebar (any member, viewers too) picks one of four reports, offers the filters that report accepts, shows headline figures and a paged table, downloads the whole report as CSV or Excel, and prints. Behind it: `GET /api/v1/reports/{sales|purchases|financial-summary|suspicious}` (with `date_from`, `date_to`, `party_id`, `status`, `overdue`, `level`, `type` where they apply; a filter a report does not use is refused with 422) and `/export?format=csv|xlsx`, for the company in `X-Company-Id`. Exports are limited to 20,000 rows, are audited, and never contain a formula: text that starts with `=`, `+`, `-` or `@` gets a leading apostrophe.
+
+**Request limits (per user, in memory):** report export 20 a minute, import upload 10, attachment upload 20, detection runs 5 (a plain run and a training run share the count), forecast runs 5, bank auto-match 10, AI requests 10; over the limit the API answers 429 with `Retry-After`. Like the sign-in limit, the counts live in the server process.
 
 **Safety settings:** `APP_ENV=production` turns off `/docs` and `/openapi.json` and stops the API from starting with the development database passwords or an `http://` CORS origin; `LOG_LEVEL` sets the log level; `ENABLE_HSTS=true` sends Strict-Transport-Security (only behind HTTPS). Every answer carries security headers and an `X-Request-Id` that also appears in the access log (method, path, status, time, user; never the query string, a body or a token). A request body may be 1 MiB (6 MiB for an import file or an attachment); anything larger gets 413.
 
 **Evaluate the scoring:** `python -m scripts.evaluate_models --seed 42` replays 36 generated months without a database (about a minute) and compares the ways to score; add `--detectors` or `--learners` for more comparisons. Seed 1234 and `--window test` are kept for a phase's final figures.
 
-**AI (optional):** set `LLM_API_KEY` in `.env` (a Gemini key; `LLM_MODEL` defaults to `gemini-flash-lite-latest`, `LLM_TIMEOUT_SECONDS` to 90). The key stays on the server. Without it everything works except free-form questions: explanations and reports use standard texts built from the records. With it, the case page's **Explain** button, the **Investigation report** and the **Assistant** page use the model. The model sees only an evidence pack the server builds from the current company's records (no ids, no email addresses), and every text is checked before it is shown: cited records must be in the evidence, every amount, date and count must match it, and nothing may call a record fraud. A text that fails gets one retry, then the standard text. Each user may make 10 AI requests a minute and each company 300 a day (`AI_REQUESTS_PER_MINUTE`, `AI_DAILY_CAP_PER_COMPANY`). The free Gemini tier may use what it is sent, so send it synthetic data only. Score the explanations with `cd backend; .venv\Scripts\python -m scripts.evaluate_ai` (templates), `--live --pause 5` (the model, on a synthetic golden set of 40 alerts), or `--live --company DEMO` (generated data only).
+**AI (optional):** set `LLM_API_KEY` in `.env` (a Gemini key; `LLM_MODEL` defaults to `gemini-flash-lite-latest`, `LLM_TIMEOUT_SECONDS` to 90). The key stays on the server. Without it everything works except free-form questions: explanations and reports use standard texts built from the records. With it, the case page's **Explain** button, the **Investigation report** and the **Assistant** page use the model. The model sees only an evidence pack the server builds from the current company's records (no ids, no email addresses), and every text is checked before it is shown: cited records must be in the evidence, every amount, date and count must match it, and nothing may call a record fraud. A text that fails gets one retry, then the standard text. Each user may make 10 AI requests a minute and each company 300 a day (`AI_REQUESTS_PER_MINUTE`, `AI_DAILY_CAP_PER_COMPANY`). The free Gemini tier may use what it is sent, so send it synthetic data only. Score the explanations with `cd backend; .venv\Scripts\python -m scripts.evaluate_ai` (templates), `--live --pause 5` (the model, on a synthetic golden set of 64 cases), or `--live --company DEMO` (generated data only).
 Checks: `cd backend; .venv\Scripts\pytest; .venv\Scripts\ruff check .` and `cd frontend; npm run build`.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [Master plan](docs/MASTER_PLAN.md) | Goals, scope, key decisions, risks |
-| [Architecture](docs/ARCHITECTURE.md) | Diagrams, folder structure, security, testing |
-| [Features](docs/FEATURES.md) | MVP, optional and postponed features |
+| [Project overview](docs/PROJECT_OVERVIEW.md) | The whole project in one document: stack, structure, security, flows, process |
+| [Architecture](docs/ARCHITECTURE.md) | Diagram, folder structure, pages, security controls, testing |
 | [Database schema](docs/DATABASE_SCHEMA.md) | ER diagram and table definitions |
 | [API plan](docs/API_PLAN.md) | REST endpoints |
 | [ML pipeline](docs/ML_PIPELINE.md) | Rules, models, scoring, learning from reviews, evaluation |
-| [Phase roadmap](docs/PHASE_ROADMAP.md) | Three-day schedule |
-| [Free deployment](docs/FREE_DEPLOYMENT.md) | ₹0/month hosting and its limits |
+| [Forecasting](docs/FORECASTING.md) | Forecast methods, evaluation, limits |
+| [Enhancement plan](docs/ENHANCEMENT_PLAN.md) | The approved plan for Phases 4 to 11 |
+| [Phase roadmap](docs/PHASE_ROADMAP.md) | Schedule and state of every phase |
+| [Phase 11 backlog](docs/PHASE_11_BACKLOG.md) | Medium and low priority items not built |
+| [Deployment to do](docs/DEPLOYMENT_TODO.md) | What the owner still has to decide and do |
+| [Master plan](docs/MASTER_PLAN.md), [Features](docs/FEATURES.md) | MVP goals, scope and feature list (history) |
+| [Free deployment](docs/FREE_DEPLOYMENT.md) | A ₹0/month hosting proposal (not decided) |
 | [Learning roadmap](docs/LEARNING_ROADMAP.md) | What to study, in build order |
 
 ## Data warning

@@ -2,7 +2,7 @@
 
 ## Current roadmap (approved 11 December 2026)
 
-The MVP (Phases 0–3) and Phases 4–6 (multi-company, investigation centre, AI) are done. The approved enhancement turns Financial Eye into a multi-company AI financial intelligence and anomaly detection platform. Full technical plan: [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md).
+The MVP (Phases 0–3) and Phases 4–11 (multi-company, investigation centre, AI, UI design, risk profiles, advanced ML, forecasting, reports and hardening) are built. The approved enhancement turns Financial Eye into a multi-company AI financial intelligence and anomaly detection platform. Full technical plan: [ENHANCEMENT_PLAN.md](ENHANCEMENT_PLAN.md).
 
 | Phase | Name | Hours | Status |
 |---|---|---|---|
@@ -16,10 +16,11 @@ The MVP (Phases 0–3) and Phases 4–6 (multi-company, investigation centre, AI
 | 7 | UI design (Emerald Ledger, light and dark) | 10–14 | ✅ Done (merged 19 December 2026) |
 | 8 | Risk profiles and advanced transaction analysis | 12–16 | ✅ Done (merged 19 December 2026) |
 | 9 | Advanced ML (statistical detector, evaluated scoring, learning from reviews; LOF and XGBoost evaluated, not used) | 20–28 | ✅ Done (merged 19 December 2026) |
-| 10 | Financial intelligence and forecasting | 10–14 | ✅ Done (merged locally 20 December 2026) |
-| 11 | Reports, hardening, deployment | 8–12 | 🟡 Reports API and hardening built (awaiting review); reports page in the backlog; deployment is the owner's |
+| 10 | Financial intelligence and forecasting | 10–14 | ✅ Done (merged locally 20 December 2026; seed 1234 not yet looked at) |
+| 11 | Reports, hardening, deployment | 8–12 | ✅ High-priority items done (reports API with CSV and Excel export, security review and tests, input limits, errors and headers; merged locally 21 December 2026) |
+| 11b | Medium-priority items | 3–5 | 🟡 Reports page, rate limits on the expensive routes, documentation refresh built (awaiting review); row-level security for `company_members`, `users` and `companies` is the last item (see CLAUDE.md). Deployment is the owner's: [DEPLOYMENT_TODO.md](DEPLOYMENT_TODO.md) |
 
-Total for Phases 4–11: about 94–129 hours (Phases 10–11 remaining: about 18–26 hours). Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
+Total for Phases 4–11: about 94–129 hours. What remains is the backlog ([PHASE_11_BACKLOG.md](PHASE_11_BACKLOG.md)) and the owner's deployment. Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
 
 ---
 
