@@ -25,6 +25,7 @@ DETECTION_RUN = "detection_run"
 SETTINGS = "company_settings"
 ML_MODEL = "ml_model"
 FORECAST = "forecast_run"
+REPORT = "report"  # an export; the entity id is the company id
 
 
 def _plain(value: Any) -> Any:

@@ -107,6 +107,8 @@ FORECASTS = {
     ("GET", "/settings/opening-balance"),
     ("PUT", "/settings/opening-balance"),
 }
+# reports and their export: checked in test_reports_belong_to_one_company
+REPORTS = {("GET", "/reports/{name}"), ("GET", "/reports/{name}/export")}
 # the assistant: checked in test_the_assistant_sees_only_its_company
 ASSISTANT = {("GET", "/assistant/status"), ("POST", "/assistant/ask")}
 # same for every company
@@ -161,6 +163,7 @@ def test_every_route_is_covered():
             other.add((method, path))
     assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
     covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | MODELS | ASSISTANT | FORECASTS
+    covered |= REPORTS
     covered |= set(SHARED)
     assert company_routes == covered, (
         f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
@@ -589,3 +592,61 @@ def test_forecasts_belong_to_one_company(client, db: Session, two, headers_for):
     assert [c["company"]["id"] for c in only_a["companies"]] == [int(headers_a["X-Company-Id"])]
     third = new_company(db, "Not Mine")  # a company the user does not belong to is never counted
     assert third.id not in {c["company"]["id"] for c in total["companies"]}
+
+
+def test_reports_belong_to_one_company(client, db: Session, two):
+    """Both companies hold the same party code and invoice numbers: every report and export
+    shows only the caller's rows, a foreign party is not found, and an export is audited only in
+    the company that made it."""
+    from sqlalchemy import select
+
+    from app.models import AuditEvent
+
+    def figure(report: dict, label: str) -> str:
+        return next(f["value"] for f in report["figures"] if f["label"] == label)
+
+    a, b, headers_a, headers_b = two["a"], two["b"], two["headers_a"], two["headers_b"]
+    mine = {i["ref_code"] for i in client.get(f"{API}/invoices", headers=headers_a).json()["items"]}
+    theirs = {
+        i["ref_code"] for i in client.get(f"{API}/invoices", headers=headers_b).json()["items"]
+    }
+    assert mine and theirs and not mine & theirs
+
+    def refs(report: dict) -> set[str]:
+        return {row[0] for row in report["sections"][0]["rows"]}
+
+    register = client.get(f"{API}/reports/sales", headers=headers_a).json()
+    assert refs(register) == mine
+    assert float(figure(register, "Total")) == a["sales"]
+    assert refs(client.get(f"{API}/reports/sales", headers=headers_b).json()) == theirs
+
+    flagged_a = client.get(f"{API}/reports/suspicious", headers=headers_a).json()
+    assert [row[0] for row in flagged_a["sections"][0]["rows"]] == [a["alert"]]
+    flagged_b = client.get(f"{API}/reports/suspicious", headers=headers_b).json()
+    assert [row[0] for row in flagged_b["sections"][0]["rows"]] == [b["alert"]]
+
+    summary = client.get(f"{API}/reports/financial-summary", headers=headers_a).json()
+    assert float(figure(summary, "Sales")) == a["sales"]
+    top = next(s for s in summary["sections"] if s["title"] == "Top customers")
+    assert [row[0] for row in top["rows"]] == ["C1"] and top["rows"][0][2] == 2
+
+    # B's party id is not found from A, for both the report and its export
+    for url in ("sales", "sales/export", "suspicious"):
+        found = client.get(
+            f"{API}/reports/{url}", params={"party_id": b["party"]}, headers=headers_a
+        )
+        assert found.status_code == 404, url
+
+    export = client.get(f"{API}/reports/sales/export", headers=headers_a)
+    assert export.status_code == 200
+    text = export.content.decode("utf-8")
+    assert all(ref in text for ref in mine) and not any(ref in text for ref in theirs)
+    assert client.get(f"{API}/reports/sales/export", headers=headers_b).status_code == 200
+    company_a, company_b = int(headers_a["X-Company-Id"]), two["company_b"].id
+    scope_session(db, [company_a, company_b])
+    exported = db.execute(
+        select(AuditEvent.company_id, AuditEvent.details["rows"].as_integer()).where(
+            AuditEvent.action == "report.exported"
+        )
+    ).all()
+    assert sorted(exported) == sorted([(company_a, len(mine)), (company_b, len(theirs))])

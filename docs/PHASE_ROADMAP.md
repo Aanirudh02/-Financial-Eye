@@ -16,8 +16,8 @@ The MVP (Phases 0–3) and Phases 4–6 (multi-company, investigation centre, AI
 | 7 | UI design (Emerald Ledger, light and dark) | 10–14 | ✅ Done (merged 19 December 2026) |
 | 8 | Risk profiles and advanced transaction analysis | 12–16 | ✅ Done (merged 19 December 2026) |
 | 9 | Advanced ML (statistical detector, evaluated scoring, learning from reviews; LOF and XGBoost evaluated, not used) | 20–28 | ✅ Done (merged 19 December 2026) |
-| 10 | Financial intelligence and forecasting | 10–14 | Planned |
-| 11 | Reports, hardening, deployment | 8–12 | Planned |
+| 10 | Financial intelligence and forecasting | 10–14 | ✅ Done (merged locally 20 December 2026) |
+| 11 | Reports, hardening, deployment | 8–12 | 🟡 Reports API and hardening built (awaiting review); reports page in the backlog; deployment is the owner's |
 
 Total for Phases 4–11: about 94–129 hours (Phases 10–11 remaining: about 18–26 hours). Order and reasons: [ENHANCEMENT_PLAN.md, section 2](ENHANCEMENT_PLAN.md#2-phase-order). Cut list if time is short: [section 8](ENHANCEMENT_PLAN.md#8-estimates).
 

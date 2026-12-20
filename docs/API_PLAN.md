@@ -103,10 +103,14 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 | GET | `/assistant/summary` | R | Summary of suspicious patterns |
 
 ### Reports
+Phase 11. Any member of the company may read and export; the page for them is in [PHASE_11_BACKLOG.md](PHASE_11_BACKLOG.md).
+
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/reports/{name}` | R | `name` = `sales`, `purchases`, `financial-summary`, `suspicious` |
-| GET | `/reports/{name}/export` | R | Same filters, CSV |
+| GET | `/reports/{name}` | R | `name` = `sales`, `purchases`, `financial-summary`, `suspicious` (flagged transactions). Returns title, filters used, headline figures, tables and notes. The registers and flags are paged (`page`, `page_size`); their figures cover every row. The summary is whole |
+| GET | `/reports/{name}/export` | R | The whole report as a file: `format=csv` (default; UTF-8 with a byte-order mark) or `format=xlsx` (an Overview sheet and one sheet per table, with real numbers and dates). At most 20,000 rows, else 422 "narrow the filters". Text cells that would start a spreadsheet formula get a leading apostrophe (and are stored as text in Excel). Audited as `report.exported` with the format; 20 exports a minute per user (429) |
+
+Filters (a report refuses a filter it does not use, with 422): `date_from`, `date_to` (all reports; the invoice date, or the date of the flagged record); `party_id` (registers and flags; another company's party is 404); `status` (registers: `unpaid`, `partial`, `paid`, `cancelled`; flags: case status); `overdue` (registers); `level` and `type` (flags). Registers leave cancelled invoices out unless `status=cancelled` is asked for, and cancelled invoices count in no figure. The summary's flows follow the date range; its balances are as of today.
 
 ## Examples
 

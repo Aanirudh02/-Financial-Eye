@@ -6,16 +6,18 @@ The company comes from the `X-Company-Id` header. A company that does not exist 
 is not a member of both answer 404, so ids of other companies cannot be discovered.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai.client import LLMClient, get_llm
+from app.core.ratelimit import new_throttle
 from app.core.security import read_access_token
 from app.db.session import SessionLocal, get_db, scope_session
 from app.ml.runner import SessionFactory
@@ -30,6 +32,7 @@ NOT_FOUND = "Company not found"
 
 
 def get_current_user(
+    request: Request,
     db: DbSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
@@ -41,6 +44,7 @@ def get_current_user(
             detail="Not signed in or session expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.scope.setdefault("state", {})["user_id"] = user.id  # for the access log
     return user
 
 
@@ -152,6 +156,23 @@ def get_all_companies(db: DbSession, user: CurrentUser) -> AllCompanies:
 
 
 MemberCompanies = Annotated[AllCompanies, Depends(get_all_companies)]
+
+
+def throttle(limit: int, window: float = 60.0) -> Callable[..., None]:
+    """A dependency that allows each user `limit` calls per `window` seconds to the routes that
+    use it, then answers 429 with Retry-After. Counted in memory, like the login limit."""
+    limiter = new_throttle(limit, window)
+
+    def check(user: CurrentUser) -> None:
+        wait = limiter.take(user.id)
+        if wait:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many requests. Try again in {wait} second(s).",
+                headers={"Retry-After": str(wait)},
+            )
+
+    return check
 
 
 def today() -> date:

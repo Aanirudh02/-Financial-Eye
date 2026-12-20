@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession
-from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
+from app.api.pagination import Page, Paging, Sort, like_pattern, order_by, paginate
 from app.models import BankTransaction, Invoice, Payment, PaymentAllocation
 from app.schemas.finance import (
     Direction,
@@ -91,7 +91,7 @@ def list_payments(
     q: Annotated[str | None, Query(max_length=64, description="Reference or PM- code")] = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    sort: str = "-payment_date",
+    sort: Sort = "-payment_date",
 ) -> Page[PaymentSummary]:
     statement = (
         select(Payment)

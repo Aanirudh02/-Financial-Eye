@@ -30,6 +30,9 @@ def page_params(
 
 Paging = Annotated[PageParams, Depends(page_params)]
 
+# a column name, optionally with a leading minus; checked against the allowed columns later
+Sort = Annotated[str, Query(max_length=30)]
+
 
 def order_by(sort: str, columns: Mapping[str, ColumnElement]) -> ColumnElement:
     """`name` sorts ascending, `-name` descending; only listed columns are accepted."""

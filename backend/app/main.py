@@ -19,9 +19,12 @@ from app.api.v1 import (
     invoices,
     parties,
     payments,
+    reports,
     settings,
 )
+from app.core import errors
 from app.core.config import get_settings
+from app.core.middleware import HardeningMiddleware
 from app.core.security import signing_key
 from app.db.roles import bypasses_isolation
 from app.db.session import engine
@@ -41,14 +44,37 @@ def _warn_if_isolation_is_off() -> None:
         log.warning("could not check the database role at startup")
 
 
+def _check_production_settings() -> None:
+    settings = get_settings()
+    if settings.is_production and (problems := settings.production_problems()):
+        raise RuntimeError("Not safe to run as production: " + "; ".join(problems))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    _check_production_settings()
     signing_key()  # fail at startup, not at the first login, if JWT_SECRET is missing
     _warn_if_isolation_is_off()
     yield
 
 
-app = FastAPI(title="Financial Eye API", version="0.1.0", lifespan=lifespan)
+logging.basicConfig(
+    level=get_settings().log_level.upper(),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+
+_docs_off = get_settings().is_production
+app = FastAPI(
+    title="Financial Eye API",
+    version="0.1.0",
+    lifespan=lifespan,
+    # the interactive documentation is for development; production does not publish it
+    docs_url=None if _docs_off else "/docs",
+    redoc_url=None if _docs_off else "/redoc",
+    openapi_url=None if _docs_off else "/openapi.json",
+)
+errors.install(app)
+app.add_middleware(HardeningMiddleware, hsts=get_settings().enable_hsts)
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,3 +100,4 @@ app.include_router(detection.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(assistant.router, prefix="/api/v1")
 app.include_router(forecast.router, prefix="/api/v1")
+app.include_router(reports.router, prefix="/api/v1")

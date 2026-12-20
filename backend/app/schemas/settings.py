@@ -16,4 +16,4 @@ class ApprovalLimits(BaseModel):
     in_: Limit = Field(None, alias="in")
     out: Limit = None
 
-    model_config = {"populate_by_name": True}
+    model_config = {"populate_by_name": True, "extra": "forbid"}
