@@ -255,6 +255,11 @@ Frontend: "Forecast" page with charts and table views, the method used per serie
 
 Methods, chosen per series by backtest error (mean absolute error over the last 6 months): seasonal naive, moving average, and Holt's linear trend, about 150 lines of NumPy, with no new library. Seasonal methods are used only with 24 or more months of history.
 
+**Phase 10 as built (19 December 2026; method, figures and limits in [FORECASTING.md](FORECASTING.md)):**
+- Built as planned: six-month forecasts with a range, the cash forecast from open invoices plus each party's usual delay plus expected new invoices, the balance only with an opening balance, payment behaviour, overdue trends, supplier price trends, stored forecasts compared with what happened, the consolidated forecast, and the Forecast page.
+- Differences from the plan: `forecast_runs` also keeps `history_months`, `details` and `created_by`; both tables are append-only (like `ai_outputs`); a more complex method must beat a simpler one by 30% (`SIMPLER_MARGIN`), chosen on seed 7, because a six-month holdout alone let a lucky trend method lose to a plain average; the range is the 5th to 95th percentile of past errors; the cash forecast is also backtested against a direct forecast of the payments and the better one is used (the two are about equal on the generated data).
+- Measured on 36-month companies (seeds 42 and 7; seed 1234 not looked at): error of 11% to 20% on the large and medium companies, up to 48% in the worst case; the ranges cover about three months in four.
+
 ## 6. ML training and evaluation strategy (Phase 9)
 
 > **As built (19 December 2026).** Results and reasons are in [ML_PIPELINE.md](ML_PIPELINE.md), sections 2.2, 4, 6.1 and 8. Differences from the plan below:

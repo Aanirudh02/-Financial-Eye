@@ -13,6 +13,7 @@ from app.api.v1 import (
     companies,
     dashboard,
     detection,
+    forecast,
     health,
     imports,
     invoices,
@@ -72,3 +73,4 @@ app.include_router(dashboard.router, prefix="/api/v1")
 app.include_router(detection.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(assistant.router, prefix="/api/v1")
+app.include_router(forecast.router, prefix="/api/v1")

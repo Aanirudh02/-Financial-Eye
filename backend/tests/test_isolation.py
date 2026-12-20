@@ -97,6 +97,16 @@ MODELS = {
     ("POST", "/detection/models/{model_id}/activate"),
     ("POST", "/detection/models/{model_id}/switch-off"),
 }
+# forecasts and opening balance: checked in test_forecasts_belong_to_one_company
+FORECASTS = {
+    ("POST", "/forecast/runs"),
+    ("GET", "/forecast/latest"),
+    ("GET", "/forecast/comparison"),
+    ("GET", "/forecast/payment-behaviour"),
+    ("GET", "/forecast/price-trends"),
+    ("GET", "/settings/opening-balance"),
+    ("PUT", "/settings/opening-balance"),
+}
 # the assistant: checked in test_the_assistant_sees_only_its_company
 ASSISTANT = {("GET", "/assistant/status"), ("POST", "/assistant/ask")}
 # same for every company
@@ -105,6 +115,7 @@ CONSOLIDATED = {
     ("GET", "/dashboard/consolidated/summary"),
     ("GET", "/dashboard/consolidated/monthly"),
     ("GET", "/dashboard/consolidated/ageing"),
+    ("GET", "/forecast/consolidated"),
 }
 
 
@@ -149,7 +160,8 @@ def test_every_route_is_covered():
         else:
             other.add((method, path))
     assert other == set(NOT_COMPANY_SCOPED), "routes without a company: add a check or a reason"
-    covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | MODELS | ASSISTANT | set(SHARED)
+    covered = set(FOREIGN_ID) | LISTS | WRITES | SETTINGS | MODELS | ASSISTANT | FORECASTS
+    covered |= set(SHARED)
     assert company_routes == covered, (
         f"not covered: {company_routes - covered}; stale: {covered - company_routes}"
     )
@@ -496,3 +508,84 @@ def test_a_profile_counts_only_its_own_company(client, two):
     for key, headers in (("a", two["headers_a"]), ("b", two["headers_b"])):
         body = client.get(f"{API}/parties/{two[key]['party']}/profile", headers=headers).json()
         assert body["invoice_count"] == 2 and body["alerts"]["total"] == 1
+
+
+def test_forecasts_belong_to_one_company(client, db: Session, two, headers_for):
+    """Each company's forecast, history, opening balance and behaviour figures are its own; the
+    consolidated forecast adds up only the user's companies."""
+    from datetime import date
+    from decimal import Decimal
+
+    from tests.helpers import set_today
+
+    set_today(date(2026, 6, 15))
+    a, b, headers_a, headers_b = two["a"], two["b"], two["headers_a"], two["headers_b"]
+    # the two companies hold identical data; give A an extra April invoice so they differ
+    extra = make_invoice(client, headers_a, a["party"], invoice_number="EXTRA",
+                         invoice_date="2026-04-02", due_date="2026-05-02")  # fmt: skip
+
+    assert client.get(f"{API}/forecast/latest", headers=headers_b).json()["run"] is None
+    run_a = client.post(f"{API}/forecast/runs", headers=headers_a)
+    assert run_a.status_code == 201, run_a.text
+    # A's forecast exists; B still has none
+    assert client.get(f"{API}/forecast/latest", headers=headers_b).json()["run"] is None
+    run_b = client.post(f"{API}/forecast/runs", headers=headers_b)
+    assert run_b.status_code == 201, run_b.text
+    assert run_a.json()["run"]["id"] != run_b.json()["run"]["id"]
+
+    def april_sales(view: dict) -> Decimal:
+        sales = next(s for s in view["series"] if s["series"] == "sales")
+        return Decimal(next(h["actual"] for h in sales["history"] if h["month"] == "2026-04"))
+
+    seen_a = client.get(f"{API}/forecast/latest", headers=headers_a).json()
+    seen_b = client.get(f"{API}/forecast/latest", headers=headers_b).json()
+    assert seen_a["run"]["id"] == run_a.json()["run"]["id"]
+    assert seen_b["run"]["id"] == run_b.json()["run"]["id"]
+    assert april_sales(seen_a) == Decimal(str(extra["total"]))
+    sales_b = next(s for s in seen_b["series"] if s["series"] == "sales")
+    assert [h["month"] for h in sales_b["history"]] == ["2026-03"]  # nothing in April
+
+    # how customers pay, and prices: only the company's own parties
+    behaviour_a = client.get(f"{API}/forecast/payment-behaviour", headers=headers_a).json()
+    behaviour_b = client.get(f"{API}/forecast/payment-behaviour", headers=headers_b).json()
+    assert {c["party"]["id"] for c in behaviour_a["customers"]} == {a["party"]}
+    assert {c["party"]["id"] for c in behaviour_b["customers"]} == {b["party"]}
+    assert client.get(f"{API}/forecast/comparison", headers=headers_b).json()["rows"] == []
+
+    # the opening balance is per company
+    admin_a = headers_for("admin")
+    body = {"amount": "5000.00", "as_of": "2026-05-31"}
+    url = f"{API}/settings/opening-balance"
+    assert client.put(url, json=body, headers=admin_a).status_code == 200
+    assert client.get(url, headers=headers_a).json()["amount"] == "5000.00"
+    assert client.get(url, headers=headers_b).json()["amount"] is None
+    # a database session scoped to A sees A's runs and points only
+    scope_session(db, [int(headers_a["X-Company-Id"])])
+    from app.models import ForecastPoint, ForecastRun
+
+    company_a = int(headers_a["X-Company-Id"])
+    assert {r.company_id for r in db.scalars(select(ForecastRun))} == {company_a}
+    assert {p.run_id for p in db.scalars(select(ForecastPoint))} == {run_a.json()["run"]["id"]}
+
+    # the consolidated forecast adds up the user's companies, and only those
+    both = create_user(db, "forecast-both@example.com", "password-for-tests")
+    add_member(db, db.get(Company, int(headers_a["X-Company-Id"])), both, "viewer")
+    add_member(db, two["company_b"], both, "viewer")
+    token, _ = create_access_token(both.id)
+    headers = {"Authorization": f"Bearer {token}"}
+    total = client.get(f"{API}/forecast/consolidated", headers=headers).json()
+    assert sorted(c["run_id"] for c in total["companies"]) == sorted(
+        [run_a.json()["run"]["id"], run_b.json()["run"]["id"]]
+    )
+    month_one = {}
+    for name, view in (("a", seen_a), ("b", seen_b)):
+        sales = next(s for s in view["series"] if s["series"] == "sales")
+        month_one[name] = Decimal(sales["points"][0]["predicted"])
+    consolidated_sales = next(s for s in total["series"] if s["series"] == "sales")
+    first = consolidated_sales["points"][0]
+    assert Decimal(first["predicted"]) == month_one["a"] + month_one["b"]
+    assert first["companies"] == 2
+    only_a = client.get(f"{API}/forecast/consolidated", headers=headers_a).json()
+    assert [c["company"]["id"] for c in only_a["companies"]] == [int(headers_a["X-Company-Id"])]
+    third = new_company(db, "Not Mine")  # a company the user does not belong to is never counted
+    assert third.id not in {c["company"]["id"] for c in total["companies"]}
