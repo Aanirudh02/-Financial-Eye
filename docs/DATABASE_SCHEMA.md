@@ -142,6 +142,14 @@ A new run updates score and signals but never overwrites `status` or notes. The 
 ### alert_notes
 `alert_id`, `user_id`, `note`.
 
+### forecast_runs
+`id`, `company_id`, `as_of`, `horizon_months` (1 to 24), `history_months`, `method_by_series JSONB`, `backtest JSONB`, `details JSONB` (cash split, notes, opening balance used), `created_by`, `created_at`. Unique (`company_id`, `id`). Append-only: the app login may insert and read, not update or delete; row-level security.
+
+### forecast_points
+`company_id`, `run_id`, `series` (`sales`, `purchases`, `cash_in`, `cash_out`, `cash_balance`), `month` (always the 1st), `predicted`, `low`, `high` (`low <= predicted <= high`). Composite foreign key (`company_id`, `run_id`) to `forecast_runs`, unique per (run, series, month). Append-only, row-level security.
+
+The opening cash balance is kept with the company's other settings (`company_settings.opening_cash_balance` and `opening_cash_date`, added in Phase 4, so Phase 10 needed no change there).
+
 ## Rules
 
 - Schema changes go through Alembic migrations.

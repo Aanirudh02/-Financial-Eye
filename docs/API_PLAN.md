@@ -43,6 +43,18 @@ Base path `/api/v1`. JSON in and out. All endpoints except `/auth/login`, `/heal
 |---|---|---|---|
 | GET | `/settings/approval-limits` | R | Limits for `sales`, `purchase`, `in`, `out` (null: none) |
 | PUT | `/settings/approval-limits` | admin | Replace the limits (amounts above zero); audited as `settings.approval_limits_changed` |
+| GET | `/settings/opening-balance` | R | Opening cash balance (`amount`, `as_of`), or null when none is entered |
+| PUT | `/settings/opening-balance` | admin | Set it (both fields) or remove it (neither); the date cannot be in the future; audited as `settings.opening_balance_changed` |
+
+### Forecast
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | `/forecast/runs` | writer | Make and store a forecast from the books today (201); 422 when there is too little history; audited as `forecast.run` |
+| GET | `/forecast/latest` | R | The latest stored run: history, forecast with ranges, method and backtest per series, cash known/new split, actual so far, `stale` and `opening_changed` flags |
+| GET | `/forecast/comparison` | R | For each finished month, the latest run made before it began, set against what happened |
+| GET | `/forecast/payment-behaviour` | R | Customers' days late and trend, overdue receivables and payables at the last 12 month ends |
+| GET | `/forecast/price-trends` | R | Unit-price trend of the top 10 items by spend |
+| GET | `/forecast/consolidated` | member | Sum of the latest run of each of the user's own companies (needs no `X-Company-Id`) |
 
 ### Invoices
 | Method | Path | Role | Purpose |

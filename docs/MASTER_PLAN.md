@@ -9,7 +9,7 @@
 > | SHAP | Not planned | Exact SHAP values of the linear model (Phase 9); no `shap` library |
 > | Risk score | Strongest signal + 10 per extra | Replaced in Phase 9 by measured signal weights combined as independent reasons |
 > | File storage | Uploads parsed and discarded | Same for imports; investigation attachments stored in PostgreSQL with strict limits |
-> | Forecasting | Not planned | Phase 10, simple methods chosen by backtest |
+> | Forecasting | Not planned | Phase 10 (built, awaiting review): simple methods chosen by backtest, see FORECASTING.md |
 >
 > Everything else below still holds.
 

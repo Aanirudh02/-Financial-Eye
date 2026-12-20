@@ -709,8 +709,8 @@ const cash = (name: SeriesName) => forecast.value?.cash[name] ?? null
           title="No purchases to compare"
           text="Price trends appear once there are purchase invoices with items."
         />
-        <div v-else class="grid items-start gap-4 lg:grid-cols-[3fr_2fr]">
-          <div class="card">
+        <div v-else class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[3fr_2fr]">
+          <div class="card min-w-0">
             <div class="p-5 pb-3">
               <h2 class="card-title">What each item cost, by month</h2>
               <p class="text-muted">
@@ -752,7 +752,7 @@ const cash = (name: SeriesName) => forecast.value?.cash[name] ?? null
               </table>
             </div>
           </div>
-          <div v-if="pickedItem">
+          <div v-if="pickedItem" class="min-w-0">
             <TrendChart
               :title="pickedItem.item"
               kind="line"
