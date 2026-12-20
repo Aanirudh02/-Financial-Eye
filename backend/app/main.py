@@ -19,6 +19,7 @@ from app.api.v1 import (
     invoices,
     parties,
     payments,
+    reports,
     settings,
 )
 from app.core.config import get_settings
@@ -74,3 +75,4 @@ app.include_router(detection.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(assistant.router, prefix="/api/v1")
 app.include_router(forecast.router, prefix="/api/v1")
+app.include_router(reports.router, prefix="/api/v1")

@@ -275,7 +275,7 @@ See [README.md](../README.md). In short: `docker compose up -d`; set `JWT_SECRET
 |---|---|
 | Reports and exports (sales, purchases, financial summary, suspicious; CSV, with formula-injection escaping) | Planned for Phase 11; not built. Only the printable case report exists |
 | Hardening (endpoint-by-endpoint security review, row-level security review, input limits, error handling, logging, rate limits where missing, dependency and secret checks) | Phase 11 |
-| **Deployment** | **Not decided.** Open questions: where the API and database run; a paid or other LLM provider if real data is ever used (the free Gemini tier may train on its inputs); whether the login limit must be shared across processes; backups; memory limits for detection on a small host (detection and forecasting were not measured on a 512 MB server) |
+| **Deployment** | **Not decided, and not part of Phase 11.** The full list of what is left is in [DEPLOYMENT_TODO.md](DEPLOYMENT_TODO.md). Open questions: where the API and database run; a paid or other LLM provider if real data is ever used (the free Gemini tier may train on its inputs); whether the login limit must be shared across processes; backups; memory limits for detection on a small host (detection and forecasting were not measured on a 512 MB server) |
 | Real data test | Wanted after the MVP: UCI Online Retail II for sales, public supplier payment files for purchases. Generated data stays needed to measure what detection misses |
 | Component and end-to-end tests | Postponed |
 | Manual bank match screen, risk distribution chart | Optional, not built |

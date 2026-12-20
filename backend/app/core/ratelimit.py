@@ -116,3 +116,18 @@ class RequestLimiter:
     def reset(self) -> None:
         with self._lock:
             self._hits.clear()
+
+
+_throttles: list[RequestLimiter] = []
+
+
+def new_throttle(limit: int, window: float = 60.0) -> RequestLimiter:
+    """A limiter for one group of expensive endpoints; `reset_throttles` clears all (tests)."""
+    limiter = RequestLimiter(limit, window)
+    _throttles.append(limiter)
+    return limiter
+
+
+def reset_throttles() -> None:
+    for limiter in _throttles:
+        limiter.reset()
