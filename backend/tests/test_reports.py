@@ -402,3 +402,112 @@ def test_a_viewer_may_read_and_export(client, headers_for, books):
     viewer = headers_for("viewer")
     assert get(client, viewer, "sales").status_code == 200
     assert client.get(f"{API}/reports/financial-summary/export", headers=viewer).status_code == 200
+
+
+# ---------- Excel ----------
+
+
+def workbook(response):
+    from openpyxl import load_workbook
+
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == report_export.XLSX_TYPE
+    return load_workbook(io.BytesIO(response.content))
+
+
+def test_excel_export_has_an_overview_and_typed_cells(client, analyst, books, company):
+    response = client.get(f"{API}/reports/sales/export", headers=analyst, params={"format": "xlsx"})
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="sales_{company.code}_2026-03-01.xlsx"'
+    )
+    book = workbook(response)
+    assert book.sheetnames == ["Overview", "Sales register"]
+    overview = {row[0].value: row[1].value for row in book["Overview"].iter_rows() if row[0].value}
+    assert overview["Invoices"] == 2 and float(overview["Total"]) == 2360.0
+    sheet = book["Sales register"]
+    header = [c.value for c in sheet[1]]
+    assert header[:3] == ["Reference", "Invoice number", "Customer code"]
+    first = {name: cell for name, cell in zip(header, sheet[2], strict=True)}
+    assert first["Invoice number"].value == "INV-1"
+    assert float(first["Total"].value) == 1180.0 and first["Total"].number_format == "#,##0.00"
+    assert float(first["Balance"].value) == 780.0  # a number, so a column can be summed
+    assert first["Date"].value.date() == date(2026, 1, 10)
+    assert first["Date"].number_format == "yyyy-mm-dd"
+    assert first["Days overdue"].value == 20 and isinstance(first["Days overdue"].value, int)
+    assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref
+    assert sheet.max_row == 3  # header and two invoices: all rows, not a page
+
+
+def test_excel_summary_has_a_sheet_per_table(client, analyst, books):
+    book = workbook(
+        client.get(
+            f"{API}/reports/financial-summary/export", headers=analyst, params={"format": "xlsx"}
+        )
+    )
+    assert book.sheetnames == [
+        "Overview", "Month by month", "Receivables by age", "Payables by age",
+        "Top customers", "Top suppliers",
+    ]  # fmt: skip
+    months = book["Month by month"]
+    assert [c.value for c in months[2]][0] == "2026-01"
+    assert float(months[2][1].value) == 1180.0
+
+
+def test_excel_never_holds_a_formula(client, analyst):
+    evil = client.post(
+        f"{API}/parties",
+        headers=analyst,
+        json={"party_type": "customer", "code": "EVIL", "name": '=HYPERLINK("http://x","go")'},
+    ).json()
+    make_invoice(client, analyst, evil["id"], invoice_number="@SUM(A1)")
+    make_invoice(client, analyst, evil["id"], invoice_number="=1+1", invoice_date="2026-03-02")
+    response = client.get(f"{API}/reports/sales/export", headers=analyst, params={"format": "xlsx"})
+    book = workbook(response)
+    seen = 0
+    for sheet in book:
+        for row in sheet.iter_rows():
+            for cell in row:
+                assert cell.data_type != "f", (sheet.title, cell.coordinate, cell.value)
+                if isinstance(cell.value, str):
+                    assert not cell.value.startswith(("=", "+", "-", "@")), cell.value
+                    seen += 1
+    assert seen > 5
+    sheet = book["Sales register"]
+    names = {sheet.cell(row=r, column=4).value for r in (2, 3)}
+    assert names == {'\'=HYPERLINK("http://x","go")'}
+    assert {sheet.cell(row=r, column=2).value for r in (2, 3)} == {"'@SUM(A1)", "'=1+1"}
+    # the file itself holds no formula element at all
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        for name in archive.namelist():
+            if name.startswith("xl/worksheets/"):
+                assert b"<f>" not in archive.read(name), name
+
+
+def test_excel_names_and_limits(client, analyst, books, monkeypatch):
+    assert client.get(
+        f"{API}/reports/sales/export", headers=analyst, params={"format": "pdf"}
+    ).status_code == 422
+    monkeypatch.setattr(service, "MAX_EXPORT_ROWS", 1)
+    refused = client.get(f"{API}/reports/sales/export", headers=analyst, params={"format": "xlsx"})
+    assert refused.status_code == 422
+
+
+def test_sheet_names_are_valid_and_unique():
+    taken: set[str] = set()
+    first = report_export._sheet_name("Top: customers/suppliers?", taken)
+    assert first == "Top  customers suppliers"
+    assert report_export._sheet_name("Top: customers/suppliers?", taken).endswith(" 2")
+    long = report_export._sheet_name("x" * 80, taken)
+    assert len(long) == 31
+
+
+def test_excel_export_is_audited_with_its_format(client, db: Session, analyst, books, company):
+    client.get(f"{API}/reports/purchases/export", headers=analyst, params={"format": "xlsx"})
+    event = db.scalar(
+        select(AuditEvent).where(
+            AuditEvent.company_id == company.id, AuditEvent.action == "report.exported"
+        )
+    )
+    assert event.details["format"] == "xlsx" and event.details["report"] == "purchases"

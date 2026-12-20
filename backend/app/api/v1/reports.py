@@ -73,9 +73,10 @@ def export_report(
     ctx: CompanyScope,
     today: Today,
     filters: Filters,
-    format: Literal["csv"] = "csv",
+    format: Literal["csv", "xlsx"] = "csv",
 ) -> Response:
-    """The whole report as a CSV file (at most 20,000 rows; narrow the filters otherwise)."""
+    """The whole report as a CSV file or an Excel workbook (at most 20,000 rows; narrow the
+    filters otherwise)."""
     try:
         report = service.build(db, ctx.company, name, filters, today, page=None, page_size=None)
     except service.ReportError as error:
@@ -93,10 +94,14 @@ def export_report(
         filters={line.label: line.value for line in report.filters},
     )
     db.commit()
-    file_name = report_export.file_name(report, ctx.company.code)
+    file_name = report_export.file_name(report, ctx.company.code, format)
+    if format == "xlsx":
+        content, media_type = report_export.to_xlsx(report), report_export.XLSX_TYPE
+    else:
+        content, media_type = report_export.to_csv(report), report_export.CSV_TYPE
     return Response(
-        report_export.to_csv(report),
-        media_type="text/csv; charset=utf-8",
+        content,
+        media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="{file_name}"',
             "Cache-Control": "no-store",

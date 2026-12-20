@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import or_, select
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, Today
-from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
+from app.api.pagination import Page, Paging, Sort, like_pattern, order_by, paginate
 from app.models import Alert, Party
 from app.schemas.alerts import AlertSummary
 from app.schemas.dashboard import PartySummary
@@ -43,7 +43,7 @@ def list_parties(
     paging: Paging,
     type: PartyType | None = None,
     q: Annotated[str | None, Query(max_length=100, description="Name or code contains")] = None,
-    sort: str = "name",
+    sort: Sort = "name",
 ) -> Page[PartyOut]:
     statement = (
         select(Party)

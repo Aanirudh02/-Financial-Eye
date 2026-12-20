@@ -24,11 +24,15 @@ class MyCompany(CompanyRef):
 
 
 class CompanyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     code: Code
     name: Name
 
 
 class CompanyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: Name | None = None
     is_active: bool | None = None
 
@@ -47,11 +51,15 @@ class MemberOut(BaseModel):
 
 
 class MemberAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: Annotated[str, Field(min_length=3, max_length=254)]
     role: CompanyRole
 
 
 class MemberUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     role: CompanyRole
 
 

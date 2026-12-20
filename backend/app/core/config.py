@@ -18,6 +18,11 @@ class Settings(BaseSettings):
         "postgresql+psycopg://financial_eye:financial_eye_local@127.0.0.1:5432/financial_eye"
     )
     cors_origins: str = "http://localhost:5180"
+    # "production" turns off /docs and /openapi.json and refuses development defaults at startup
+    app_env: str = "development"
+    log_level: str = "INFO"
+    # send Strict-Transport-Security; only when the API is served over HTTPS
+    enable_hsts: bool = False
     # no default: the API refuses to start without a real secret
     jwt_secret: str = ""
     jwt_expire_hours: int = 8
@@ -30,6 +35,22 @@ class Settings(BaseSettings):
     # AI calls made for one user in a minute, and for one company in a day
     ai_requests_per_minute: int = 10
     ai_daily_cap_per_company: int = 300
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    def production_problems(self) -> list[str]:
+        """What must change before this configuration may run as production."""
+        problems = []
+        for name in ("database_url", "migration_database_url"):
+            if "_local@" in getattr(self, name):
+                problems.append(f"{name.upper()} still uses the development password")
+        if any(origin.startswith("http://") for origin in self.cors_origin_list):
+            problems.append("CORS_ORIGINS has an http:// origin; use https://")
+        if not self.cors_origin_list:
+            problems.append("CORS_ORIGINS is empty")
+        return problems
 
     @property
     def cors_origin_list(self) -> list[str]:

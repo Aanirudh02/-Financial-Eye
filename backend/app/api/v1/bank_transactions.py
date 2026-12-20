@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import or_, select
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession
-from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
+from app.api.pagination import Page, Paging, Sort, like_pattern, order_by, paginate
 from app.models import BankTransaction, Payment
 from app.schemas.finance import AutoMatchResult, BankTransactionOut, Direction, RecordRef
 from app.services.bank import auto_match
@@ -25,7 +25,7 @@ def list_bank_transactions(
     q: Annotated[str | None, Query(max_length=64, description="Description or reference")] = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    sort: str = "-txn_date",
+    sort: Sort = "-txn_date",
 ) -> Page[BankTransactionOut]:
     statement = (
         select(BankTransaction)

@@ -7,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, Today
-from app.api.pagination import Page, Paging, like_pattern, order_by, paginate
+from app.api.pagination import Page, Paging, Sort, like_pattern, order_by, paginate
 from app.models import Invoice, Payment, PaymentAllocation
 from app.schemas.finance import (
     InvoiceAllocationOut,
@@ -115,12 +115,12 @@ def list_invoices(
     today: Today,
     type: InvoiceType | None = None,
     party_id: int | None = None,
-    status: Annotated[list[InvoiceStatus] | None, Query()] = None,
+    status: Annotated[list[InvoiceStatus] | None, Query(max_length=4)] = None,
     overdue: bool | None = None,
     q: Annotated[str | None, Query(max_length=64, description="Number or reference")] = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    sort: str = "-invoice_date",
+    sort: Sort = "-invoice_date",
 ) -> Page[InvoiceSummary]:
     statement = (
         select(Invoice)

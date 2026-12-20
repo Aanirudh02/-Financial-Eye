@@ -26,7 +26,7 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Code = Annotated[
     str,
     BeforeValidator(lambda v: normalize_code(v) if isinstance(v, str) else v),
-    StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9_\-]{0,31}$"),
+    StringConstraints(max_length=32, pattern=r"^[A-Z0-9][A-Z0-9_\-]{0,31}$"),
 ]
 ShortText = Annotated[str, StringConstraints(max_length=32)]
 EmailText = Annotated[

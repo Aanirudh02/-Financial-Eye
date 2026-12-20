@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,6 +32,7 @@ NOT_FOUND = "Company not found"
 
 
 def get_current_user(
+    request: Request,
     db: DbSession,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
@@ -43,6 +44,7 @@ def get_current_user(
             detail="Not signed in or session expired",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    request.scope.setdefault("state", {})["user_id"] = user.id  # for the access log
     return user
 
 

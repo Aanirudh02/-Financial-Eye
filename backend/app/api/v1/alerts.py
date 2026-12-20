@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.ai import service as ai_service
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, Llm, Today
-from app.api.pagination import Page, Paging, order_by, paginate
+from app.api.pagination import Page, Paging, Sort, order_by, paginate
 from app.models import Alert, AlertAttachment
 from app.schemas.ai import AiResult
 from app.schemas.alerts import (
@@ -57,10 +57,10 @@ def list_alerts(
     db: DbSession,
     ctx: CompanyScope,
     paging: Paging,
-    level: Annotated[list[AlertLevel] | None, Query()] = None,
-    status: Annotated[list[AlertStatus] | None, Query()] = None,
+    level: Annotated[list[AlertLevel] | None, Query(max_length=3)] = None,
+    status: Annotated[list[AlertStatus] | None, Query(max_length=4)] = None,
     assignee: Annotated[
-        str | None, Query(description="me, none (unassigned) or a user id")
+        str | None, Query(max_length=20, description="me, none (unassigned) or a user id")
     ] = None,
     party_id: int | None = None,
     type: Annotated[EntityType | None, Query(description="invoice or payment")] = None,
@@ -71,7 +71,7 @@ def list_alerts(
     include_inactive: Annotated[
         bool, Query(description="Also alerts the latest run no longer flags")
     ] = False,
-    sort: str = "-risk_score",
+    sort: Sort = "-risk_score",
 ) -> Page[AlertSummary]:
     """The queue, strongest risk first. Cases being reviewed stay listed even when a later run
     no longer flags the record."""

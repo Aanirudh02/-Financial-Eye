@@ -149,10 +149,14 @@ Isolation is tested in `tests/test_isolation.py` (every endpoint: a member of A 
 | Input | Pydantic validation; SQLAlchemy bound parameters; no text-to-SQL anywhere |
 | Uploads (import) | Extension and content checked, 5 MB and 20,000 rows, parsed in memory |
 | Attachments | PDF, PNG, JPEG, CSV; 5 MB each, 100 MB per company; content checked against the extension; stored in the database; served only as `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and a sandbox CSP |
-| Audit | Append-only `audit_events`: case changes, invoice created/updated (with a field diff)/cancelled, payment created, import finished, detection runs, settings and party changes, forecast runs |
+| Audit | Append-only `audit_events`: case changes, invoice created/updated (with a field diff)/cancelled, payment created, import finished, detection runs, settings and party changes, forecast runs, report exports |
+| Errors | No stack traces, SQL or echoed input in any answer: validation errors keep field and reason only; a value the database cannot hold is 422; anything unexpected is 500 with a request id, logged in full on the server |
+| Request limits | 1 MiB body (6 MiB for the two upload routes), 413 above; every text and list input has a maximum (a test scans the API's own schema); request models refuse unknown fields; exports limited to 20,000 rows and 20 a minute per user |
+| Headers and logs | `nosniff`, `DENY` framing, no referrer, no-store, a closed content policy and an `X-Request-Id` on every answer; the access log has method, path, status, time and user, never the query string, a body or a token |
+| Production switch | `APP_ENV=production` turns off `/docs` and `/openapi.json` and refuses development database passwords and `http://` origins at startup |
 | AI | The model sees only an evidence pack (no database ids, no email addresses); text from records is treated as data; every output is validated; limits per user and per company |
 
-Phase 11 reviews all of this endpoint by endpoint (section 12).
+Phase 11 reviewed all of this and keeps it true with tests: `tests/test_security.py` (every route needs sign-in, a company and the right role; every company table has forced row-level security; the API login's database privileges), `test_input_limits.py`, `test_hardening.py` and `test_repo_secrets.py`. **Accepted exception:** `company_members` has no row-level security, because it is read to find the user's companies before any company can be chosen (`users` and `companies` are the same). It holds only user, company and role; putting it under row-level security would need a per-request user setting (see PHASE_11_BACKLOG.md).
 
 ## 8. Detection
 
@@ -273,8 +277,8 @@ See [README.md](../README.md). In short: `docker compose up -d`; set `JWT_SECRET
 
 | Item | State |
 |---|---|
-| Reports and exports (sales, purchases, financial summary, suspicious; CSV, with formula-injection escaping) | Planned for Phase 11; not built. Only the printable case report exists |
-| Hardening (endpoint-by-endpoint security review, row-level security review, input limits, error handling, logging, rate limits where missing, dependency and secret checks) | Phase 11 |
+| Reports page | The reports and their CSV and Excel export are built (API only); the page is in PHASE_11_BACKLOG.md |
+| Hardening | Done in Phase 11 except rate limits on the other expensive routes and a shared store (backlog) |
 | **Deployment** | **Not decided, and not part of Phase 11.** The full list of what is left is in [DEPLOYMENT_TODO.md](DEPLOYMENT_TODO.md). Open questions: where the API and database run; a paid or other LLM provider if real data is ever used (the free Gemini tier may train on its inputs); whether the login limit must be shared across processes; backups; memory limits for detection on a small host (detection and forecasting were not measured on a 512 MB server) |
 | Real data test | Wanted after the MVP: UCI Online Retail II for sales, public supplier payment files for purchases. Generated data stays needed to measure what detection misses |
 | Component and end-to-end tests | Postponed |

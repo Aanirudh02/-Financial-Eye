@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.company import CompanyRef
 from app.schemas.finance import PartyRef
@@ -13,6 +13,8 @@ SeriesName = Literal["sales", "purchases", "cash_in", "cash_out", "cash_balance"
 class OpeningBalance(BaseModel):
     """The cash in the bank at the end of a given day, entered by an admin. Without it no balance
     is forecast: nothing in the books says how much cash the company started with."""
+
+    model_config = ConfigDict(extra="forbid")
 
     amount: Decimal | None = Field(None, max_digits=14, decimal_places=2)
     as_of: date | None = None

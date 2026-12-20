@@ -8,7 +8,8 @@ from app.core.config import get_settings
 from app.db.base import Base
 
 if context.config.config_file_name:
-    fileConfig(context.config.config_file_name)
+    # keep the application's own loggers alive when migrations run in the same process
+    fileConfig(context.config.config_file_name, disable_existing_loggers=False)
 
 # Migrations run as the table owner, never as the API's role.
 url = get_settings().migration_database_url
