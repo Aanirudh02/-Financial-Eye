@@ -6,6 +6,7 @@ Forecasts are estimates. A run is stored and never changed; the page shows the l
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, MemberCompanies, Today
+from app.api.limits import ForecastLimit
 from app.schemas.forecast import (
     Comparison,
     ConsolidatedForecast,
@@ -19,7 +20,9 @@ router = APIRouter(prefix="/forecast", tags=["forecast"])
 
 
 @router.post("/runs", status_code=status.HTTP_201_CREATED)
-def make_run(db: DbSession, ctx: CompanyWriter, today: Today) -> ForecastView:
+def make_run(
+    db: DbSession, ctx: CompanyWriter, _limit: ForecastLimit, today: Today
+) -> ForecastView:
     """Make a new forecast from the books as they stand today. Analysts and admins only."""
     try:
         forecasts.make_run(db, ctx.company_id, ctx.user, today)

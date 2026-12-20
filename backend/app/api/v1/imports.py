@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession
+from app.api.limits import ImportLimit
 from app.api.pagination import Page, Paging, paginate
 from app.importers.entities import ENTITIES
 from app.importers.table import MAX_FILE_BYTES
@@ -46,6 +47,7 @@ def upload(
     file: Annotated[UploadFile, File(description=".csv or .xlsx, up to 5 MB")],
     db: DbSession,
     ctx: CompanyWriter,
+    _limit: ImportLimit,
     skip_invalid: Annotated[
         bool, Form(description="Save the valid rows even if other rows have errors")
     ] = False,

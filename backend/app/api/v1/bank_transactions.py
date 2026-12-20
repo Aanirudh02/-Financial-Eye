@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import or_, select
 
 from app.api.deps import CompanyScope, CompanyWriter, DbSession
+from app.api.limits import AutoMatchLimit
 from app.api.pagination import Page, Paging, Sort, like_pattern, order_by, paginate
 from app.models import BankTransaction, Payment
 from app.schemas.finance import AutoMatchResult, BankTransactionOut, Direction, RecordRef
@@ -85,7 +86,7 @@ def list_bank_transactions(
 
 
 @router.post("/auto-match")
-def run_auto_match(db: DbSession, ctx: CompanyWriter) -> AutoMatchResult:
+def run_auto_match(db: DbSession, ctx: CompanyWriter, _limit: AutoMatchLimit) -> AutoMatchResult:
     matched, unmatched = auto_match(db, ctx.company_id)
     db.commit()
     return AutoMatchResult(matched=matched, still_unmatched=unmatched)

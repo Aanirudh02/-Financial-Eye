@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.ai import service as ai_service
 from app.api.deps import CompanyScope, CompanyWriter, DbSession, Llm, Today
+from app.api.limits import AttachmentLimit
 from app.api.pagination import Page, Paging, Sort, order_by, paginate
 from app.models import Alert, AlertAttachment
 from app.schemas.ai import AiResult
@@ -192,6 +193,7 @@ def upload_attachment(
     file: Annotated[UploadFile, File(description="PDF, PNG, JPEG or CSV, up to 5 MB")],
     db: DbSession,
     ctx: CompanyWriter,
+    _limit: AttachmentLimit,
 ) -> AttachmentOut:
     alert = get_or_404(db, ctx.company_id, alert_id)
     content = file.file.read(attachments.MAX_FILE_BYTES + 1)

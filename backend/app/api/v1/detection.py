@@ -9,6 +9,7 @@ from app.api.deps import (
     DbSession,
     Sessions,
 )
+from app.api.limits import DetectionLimit
 from app.api.pagination import Page, Paging, paginate
 from app.ml import supervised
 from app.ml.feedback import counts_by_code
@@ -49,7 +50,11 @@ def run_out(run: DetectionRun) -> DetectionRunOut:
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
 def start(
-    db: DbSession, ctx: CompanyWriter, background: BackgroundTasks, sessions: Sessions
+    db: DbSession,
+    ctx: CompanyWriter,
+    _limit: DetectionLimit,
+    background: BackgroundTasks,
+    sessions: Sessions,
 ) -> DetectionRunOut:
     """Start a run for the current company. It works in the background; poll
     GET /detection/runs/{id}."""
@@ -161,7 +166,11 @@ def get_models(db: DbSession, ctx: CompanyScope) -> ModelsOut:
 
 @router.post("/models/train", status_code=status.HTTP_202_ACCEPTED)
 def train_models(
-    db: DbSession, ctx: CompanyAdmin, background: BackgroundTasks, sessions: Sessions
+    db: DbSession,
+    ctx: CompanyAdmin,
+    _limit: DetectionLimit,
+    background: BackgroundTasks,
+    sessions: Sessions,
 ) -> DetectionRunOut:
     """A detection run that first learns new candidate versions from the closed cases. They are
     used only after an admin switches them on."""
