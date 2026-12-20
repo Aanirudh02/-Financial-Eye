@@ -41,6 +41,8 @@ export const ICONS = {
   moneyIn: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 20h15',
   moneyOut: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 20h15',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5.2l3.5 2',
+  download: 'M12 4v10.5M7.5 10 12 14.5l4.5-4.5M5 15v5h14v-5',
+  report: 'M5 3.5h14v17H5zM8.5 16v-3M12 16V8.5M15.5 16v-5',
   inbox: 'M4 13.5 6.5 5h11L20 13.5V19H4zM4 13.5h4.5l1.5 2.5h4l1.5-2.5H20',
 } as const
 export type IconName = keyof typeof ICONS

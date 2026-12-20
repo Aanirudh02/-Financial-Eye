@@ -537,11 +537,37 @@ dialog.dialog::backdrop {
     box-shadow: none;
     padding: 0;
   }
+  .report .card.figure {
+    border: 1px solid #c9d1cd;
+    padding: 0.35rem 0.5rem;
+  }
   .report a {
     color: inherit;
     text-decoration: none;
   }
   .report section {
     break-inside: avoid;
+  }
+  /* long tables: every column on paper, small type, the page breaks between rows */
+  .report .table-wrap {
+    overflow: visible;
+  }
+  .report .table {
+    min-width: 0;
+    font-size: 0.68rem;
+  }
+  .report .table :is(th, td) {
+    padding: 0.2rem 0.35rem;
+    white-space: normal;
+  }
+  .report .table .ref {
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+  .report .table tr {
+    break-inside: avoid;
+  }
+  .report .table thead {
+    display: table-header-group;
   }
 }

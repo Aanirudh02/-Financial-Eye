@@ -22,6 +22,7 @@ import PaymentDetailView from '../views/PaymentDetailView.vue'
 import PaymentFormView from '../views/PaymentFormView.vue'
 import PaymentsView from '../views/PaymentsView.vue'
 import ReportView from '../views/ReportView.vue'
+import ReportsView from '../views/ReportsView.vue'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -65,6 +66,8 @@ export const router = createRouter({
     { path: '/investigation/:id(\\d+)/report', name: 'alert-report', component: ReportView },
     { path: '/assistant', name: 'assistant', component: AssistantView },
     { path: '/forecast', name: 'forecast', component: ForecastView },
+    // any member may read and export; the report is the last part of the address
+    { path: '/reports/:name?', name: 'reports', component: ReportsView },
     { path: '/parties', name: 'parties', component: PartiesView },
     { path: '/parties/:id(\\d+)', name: 'party', component: PartyDetailView },
     { path: '/import', name: 'import', component: ImportView },
